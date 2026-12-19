@@ -84,7 +84,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.3.12';
+const APP_VERSION = '1.3.13';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -1552,9 +1552,8 @@ function handleCircleClick() {
     return;
   }
 
-  // Currently playing -> pause (or restart timer if finished)
+  // Currently playing -> ignore tap once timer has finished (0s)
   if (state.timerEnabled && state.timeLeft === 0) {
-    resetTimer(true);
     return;
   }
 
@@ -1978,6 +1977,10 @@ function showToast(msg, variant = 'default') {
 function updateTimerVisual() {
   const totalSec = getRoundSeconds();
   dom.timerProgress.style.strokeDasharray = String(RING_CIRCUMFERENCE);
+  const isCircleFinished =
+    (state.discipline === 'numbers' && state.exactReached) ||
+    (state.phase === 'playing' && state.timerEnabled && state.timeLeft === 0);
+  dom.targetCircle.disabled = isCircleFinished;
   dom.targetCircle.classList.remove('is-welcome', 'is-paused', 'is-warning', 'is-urgent', 'is-exact');
 
   if (state.discipline === 'letters') {

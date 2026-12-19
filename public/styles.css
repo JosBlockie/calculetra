@@ -817,15 +817,19 @@ select:focus-visible {
     background-color var(--dur-med) var(--ease-in-out);
 }
 
-.target-circle:hover {
+.target-circle:hover:not(:disabled) {
   box-shadow: 0 8px 28px -8px rgba(var(--accent-rgb), 0.28), var(--shadow-md);
   @media (prefers-reduced-motion: no-preference) {
     transform: scale(1.025);
   }
 }
 
-.target-circle:active {
+.target-circle:active:not(:disabled) {
   transform: scale(0.96);
+}
+
+.target-circle:disabled {
+  cursor: default;
 }
 
 .target-circle.is-exact {
