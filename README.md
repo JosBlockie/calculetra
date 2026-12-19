@@ -2,9 +2,29 @@
 
 Atril web interactivo y minimalista para practicar **Cifras** y **Letras**, pensado tanto para entrenar en modo **Practicar** como para jugar en paralelo viendo la televisión en modo **En directo**.
 
-- **Web oficial:** https://calculetra.com
-- **Redirección:** https://calculetra.es
-- **Versión actual:** `v1.2.11`
+**Web oficial:** https://calculetra.com  
+**Versión actual:** `v1.2.11`
+
+> **Proyecto altruista y abierto:** Calculetra nace por pura pasión por los números y las palabras, pensada para **fanes de todas las edades**. Es **100 % gratuita, sin publicidad, sin registros y sin rastreadores**, y abierta a todo el mundo para aprender, entrenar y disfrutar.
+
+---
+
+## Cómo instalarla como app
+
+Calculetra es una aplicación web progresiva (PWA): puedes instalarla con su propio icono y usarla a pantalla completa, sin barra de navegador.
+
+- **iOS (iPhone / iPad — Safari):**
+  1. Abre [calculetra.com](https://calculetra.com) en **Safari**.
+  2. Pulsa el botón **Compartir** (cuadrado con flecha hacia arriba).
+  3. Selecciona **«Añadir a pantalla de inicio»** y pulsa **Añadir**.
+- **Android (Chrome / Edge / Brave):**
+  1. Abre [calculetra.com](https://calculetra.com) en tu navegador.
+  2. Pulsa el menú **⋮** arriba a la derecha.
+  3. Selecciona **«Instalar aplicación»** (o **«Añadir a pantalla de inicio»**).
+- **macOS (Safari):**
+  1. Abre [calculetra.com](https://calculetra.com) en **Safari**.
+  2. En la barra de menús superior, ve a **Archivo → Añadir al Dock…** (o desde el botón **Compartir → Añadir al Dock**).
+  3. Pulsa **Añadir** y ya la tendrás como app independiente en tu Dock y Launchpad.
 
 ---
 
