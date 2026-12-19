@@ -84,7 +84,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.3.1';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -780,31 +780,49 @@ function startReadyCountdown() {
     synthTone({ duration: 0.24, freqStart: 987.77, wave: 'sine', volume: 0.42, attack: 0.006 })
   );
 
-  // Absolute-clock scheduling: exact 1000ms intervals without drift
-  const t0 = performance.now();
-  const runStep = (stepIndex) => {
-    if (state.phase !== 'countdown') return;
-    const displayNum = 3 - stepIndex;
-    if (displayNum > 0) {
-      dom.countdownNum.textContent = String(displayNum);
-      dom.countdownNum.classList.remove('is-tick');
-      void dom.countdownNum.offsetWidth;
-      dom.countdownNum.classList.add('is-tick');
-      playCountdownBeep(displayNum);
-
-      const nextTarget = t0 + (stepIndex + 1) * 1000;
-      const delay = Math.max(0, nextTarget - performance.now());
-      state.countdownTimer = setTimeout(() => runStep(stepIndex + 1), delay);
-    } else {
-      playCountdownBeep(0);
-      if (state.discipline === 'letters') {
-        startSoloLettersRound();
-      } else {
-        startSoloRound();
-      }
-    }
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const animateNumber = () => {
+    if (reducedMotion || !dom.countdownNum.animate) return;
+    dom.countdownNum.getAnimations?.().forEach((a) => a.cancel());
+    dom.countdownNum.animate(
+      [
+        { transform: 'scale(0.76)', opacity: 0.2 },
+        { transform: 'scale(1.06)', opacity: 1, offset: 0.55 },
+        { transform: 'scale(1)', opacity: 1 },
+      ],
+      { duration: 480, easing: 'cubic-bezier(0.32, 1.25, 0.52, 1)', fill: 'forwards' }
+    );
   };
-  runStep(0);
+
+  // Let the countdown card mount cleanly first, then run exact 1000ms ticks on absolute clock
+  dom.countdownNum.textContent = '3';
+  state.countdownTimer = setTimeout(() => {
+    if (state.phase !== 'countdown') return;
+    const t0 = performance.now();
+
+    const runStep = (stepIndex) => {
+      if (state.phase !== 'countdown') return;
+      const displayNum = 3 - stepIndex;
+      if (displayNum > 0) {
+        dom.countdownNum.textContent = String(displayNum);
+        animateNumber();
+        playCountdownBeep(displayNum);
+
+        const nextTarget = t0 + (stepIndex + 1) * 1000;
+        const delay = Math.max(0, nextTarget - performance.now());
+        state.countdownTimer = setTimeout(() => runStep(stepIndex + 1), delay);
+      } else {
+        playCountdownBeep(0);
+        if (state.discipline === 'letters') {
+          startSoloLettersRound();
+        } else {
+          startSoloRound();
+        }
+      }
+    };
+
+    runStep(0);
+  }, 120);
 }
 
 function prepareWelcomeLettersBoard() {
