@@ -25,13 +25,13 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Calculetra">
   <link rel="manifest" href="/manifest.json">
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1.3.14">
-  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=1.3.14">
-  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1.3.14">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1.3.15">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=1.3.15">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1.3.15">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Google+Sans+Code:ital,wght@0,300..700;1,300..700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=1.3.14">
+  <link rel="stylesheet" href="/styles.css?v=1.3.15">
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -359,7 +359,7 @@
       </a>
     </p>
     <p class="footer-version">
-      <button type="button" id="btn-version-reload" class="footer-version-btn" title="Recargar aplicación">v1.3.14 ↻</button>
+      <button type="button" id="btn-version-reload" class="footer-version-btn" title="Recargar aplicación">v1.3.15 ↻</button>
     </p>
   </footer>
 
@@ -397,12 +397,19 @@
         </svg>
       </span>
       <h1 class="welcome-title">Calculetra</h1>
-      <p id="welcome-text" class="welcome-text">Combina 6 números con +, −, × y ÷ para alcanzar la cifra exacta antes de que acabe el tiempo.</p>
-      <button type="button" id="btn-welcome-play" class="btn btn-primary welcome-play-btn">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <path d="M7.5 4.8c0-1.1 1.2-1.8 2.2-1.2l10.2 6.2c.9.5.9 1.9 0 2.4L9.7 18.4c-1 .6-2.2-.1-2.2-1.2V4.8z"/>
-        </svg>
-        <span>Jugar</span>
+      <p id="welcome-text" class="welcome-text">Tu app de Cifras y Letras para entrenar o jugar en directo desde el sofá.</p>
+      <div class="welcome-actions">
+        <button type="button" id="btn-welcome-numbers" class="welcome-choice-btn is-numbers">
+          <span class="welcome-choice-title">Cifras</span>
+          <span class="welcome-choice-sub">6 números · 45s</span>
+        </button>
+        <button type="button" id="btn-welcome-letters" class="welcome-choice-btn is-letters">
+          <span class="welcome-choice-title">Letras</span>
+          <span class="welcome-choice-sub">10 letras · 30s</span>
+        </button>
+      </div>
+      <button type="button" id="btn-welcome-live" class="welcome-live-link">
+        ¿Viendo el programa? Modo En directo →
       </button>
     </div>
 
@@ -532,7 +539,7 @@
         <div class="setting-row setting-row-divider">
           <div class="setting-info">
             <span class="setting-label">Aplicación</span>
-            <span id="settings-version-label" class="setting-desc">Versión v1.3.14</span>
+            <span id="settings-version-label" class="setting-desc">Versión v1.3.15</span>
           </div>
           <button type="button" id="btn-settings-reload" class="btn btn-soft-sm">
             Recargar app
@@ -653,6 +660,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="/app.js?v=1.3.14"></script>
+  <script type="module" src="/app.js?v=1.3.15"></script>
 </body>
 </html>

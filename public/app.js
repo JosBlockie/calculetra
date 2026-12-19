@@ -84,7 +84,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.3.14';
+const APP_VERSION = '1.3.15';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -166,7 +166,9 @@ const dom = {
   welcomeText: document.getElementById('welcome-text'),
   countdownCard: document.getElementById('countdown-card'),
   countdownNum: document.getElementById('countdown-num'),
-  btnWelcomePlay: document.getElementById('btn-welcome-play'),
+  btnWelcomeNumbers: document.getElementById('btn-welcome-numbers'),
+  btnWelcomeLetters: document.getElementById('btn-welcome-letters'),
+  btnWelcomeLive: document.getElementById('btn-welcome-live'),
   gameStage: document.getElementById('game-stage'),
   heroStage: document.getElementById('hero-stage'),
 
@@ -1464,11 +1466,6 @@ function syncPhaseUI() {
     dom.wordsHistoryWrapper.classList.remove('is-open');
     dom.historyWrapper.classList.toggle('is-open', state.steps.length > 0);
   }
-
-  // Update welcome copy by discipline
-  dom.welcomeText.textContent = isLetters
-    ? 'Forma la palabra más larga posible con 10 letras en 30 segundos. ¡Las tildes cuentan!'
-    : 'Combina 6 números con +, −, × y ÷ para alcanzar la cifra exacta antes de que acabe el tiempo.';
 
   // Centered welcome / countdown overlay
   if (isOverlay) {
@@ -2893,8 +2890,22 @@ function bindEvents() {
   window.addEventListener('pageshow', checkForUpdates);
   window.addEventListener('focus', checkForUpdates);
 
-  dom.btnWelcomePlay.addEventListener('click', () => {
+  dom.btnWelcomeNumbers.addEventListener('click', () => {
+    if (state.discipline !== 'numbers' || state.mode !== 'solo') {
+      switchContext('numbers', 'solo');
+    }
     startReadyCountdown();
+  });
+
+  dom.btnWelcomeLetters.addEventListener('click', () => {
+    if (state.discipline !== 'letters' || state.mode !== 'solo') {
+      switchContext('letters', 'solo');
+    }
+    startReadyCountdown();
+  });
+
+  dom.btnWelcomeLive.addEventListener('click', () => {
+    switchContext(state.discipline, 'live');
   });
 
   dom.targetCircle.addEventListener('click', () => {
