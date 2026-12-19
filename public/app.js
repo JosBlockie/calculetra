@@ -84,7 +84,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.3.6';
+const APP_VERSION = '1.3.7';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -1939,11 +1939,7 @@ function startTimer() {
         const candidate = state.lockedWord || (currentRaw.length >= 2 ? currentRaw : '');
         if (candidate) {
           evaluateDeferredWord(candidate);
-        } else {
-          showToast('Tiempo agotado');
         }
-      } else {
-        showToast('Tiempo agotado');
       }
     }
   }, 1000);
