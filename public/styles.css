@@ -1900,10 +1900,20 @@ select:focus-visible {
 }
 
 .footer-dedication {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   margin-bottom: 6px !important;
   font-size: 0.78rem;
   font-weight: 500;
   color: var(--text-secondary);
+}
+
+.footer-heart {
+  display: inline-block;
+  flex-shrink: 0;
+  transform: translateY(-0.5px);
 }
 
 .footer-version {
