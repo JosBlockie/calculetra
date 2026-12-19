@@ -84,7 +84,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.3.9';
+const APP_VERSION = '1.3.10';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -102,7 +102,7 @@ const state = {
   phase: 'welcome', // 'welcome' | 'countdown' | 'playing' | 'paused' | 'live-setup'
   largeCount: 'auto', // 'auto' | '0' | '1' | '2' | '3' | '4'
   vowelCount: 'auto', // 'auto' | '3' | '4' | '5' | '6'
-  soundProfile: 'bomb', // 'bomb' | 'clock' | 'minimal' | 'arcade'
+  soundProfile: 'arcade', // 'bomb' | 'clock' | 'minimal' | 'arcade'
   requireAccents: true,
   liveValidateWords: false, // false = programa real (valida al terminar), true = sobre la marcha
   target: 0,
