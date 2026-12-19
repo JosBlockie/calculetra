@@ -13,18 +13,20 @@ Atril web interactivo y minimalista para practicar **Cifras** y **Letras**, pens
 
 Calculetra es una aplicación web progresiva (PWA): puedes instalarla con su propio icono y usarla a pantalla completa, sin barra de navegador.
 
-- **iOS (iPhone / iPad — Safari):**
-  1. Abre [calculetra.com](https://calculetra.com) en **Safari**.
-  2. Pulsa el botón **Compartir** (cuadrado con flecha hacia arriba).
-  3. Selecciona **«Añadir a pantalla de inicio»** y pulsa **Añadir**.
-- **Android (Chrome / Edge / Brave):**
-  1. Abre [calculetra.com](https://calculetra.com) en tu navegador.
-  2. Pulsa el menú **⋮** arriba a la derecha.
-  3. Selecciona **«Instalar aplicación»** (o **«Añadir a pantalla de inicio»**).
-- **macOS (Safari):**
-  1. Abre [calculetra.com](https://calculetra.com) en **Safari**.
-  2. En la barra de menús superior, ve a **Archivo → Añadir al Dock…** (o desde el botón **Compartir → Añadir al Dock**).
-  3. Pulsa **Añadir** y ya la tendrás como app independiente en tu Dock y Launchpad.
+### iOS (iPhone / iPad — Safari)
+1. Abre [calculetra.com](https://calculetra.com) en **Safari**.
+2. Pulsa el botón **Compartir** (cuadrado con flecha hacia arriba).
+3. Selecciona **«Añadir a pantalla de inicio»** y pulsa **Añadir**.
+
+### Android (Chrome / Edge / Brave)
+1. Abre [calculetra.com](https://calculetra.com) en tu navegador.
+2. Pulsa el menú **⋮** arriba a la derecha.
+3. Selecciona **«Instalar aplicación»** (o **«Añadir a pantalla de inicio»**).
+
+### macOS (Safari)
+1. Abre [calculetra.com](https://calculetra.com) en **Safari**.
+2. En la barra de menús superior, ve a **Archivo → Añadir al Dock…** (o desde el botón **Compartir → Añadir al Dock**).
+3. Pulsa **Añadir** y ya la tendrás como app independiente en tu Dock y Launchpad.
 
 ---
 
