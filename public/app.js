@@ -84,7 +84,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.2.12';
+const APP_VERSION = '1.3.0';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -104,6 +104,7 @@ const state = {
   vowelCount: 'auto', // 'auto' | '3' | '4' | '5' | '6'
   soundProfile: 'bomb', // 'bomb' | 'clock' | 'minimal' | 'arcade'
   requireAccents: true,
+  liveValidateWords: false, // false = programa real (valida al terminar), true = sobre la marcha
   target: 0,
   tiles: [], // { id, value, isDerived, used, stepId }
   steps: [], // { id, aId, bId, aVal, bVal, op, result, resultTileId }
@@ -116,6 +117,8 @@ const state = {
   letterTiles: [], // { id, char, used }
   wordSlots: [], // { tileId, char }
   foundWords: [], // { word, length }
+  lockedWord: '', // palabra fijada pendiente de veredicto en modo programa real
+  lettersRevealed: false,
   accentArmed: false,
   hasActiveLiveLetters: false,
   // Timer & UI state
@@ -155,6 +158,7 @@ const dom = {
   confettiCanvas: document.getElementById('confetti-canvas'),
   exactCelebration: document.getElementById('exact-celebration'),
   exactCelebrationCard: document.getElementById('exact-celebration-card'),
+  exactCelebrationTitle: document.getElementById('exact-celebration-title'),
   exactCelebrationSub: document.getElementById('exact-celebration-sub'),
 
   welcomeOverlay: document.getElementById('welcome-overlay'),
@@ -243,6 +247,7 @@ const dom = {
   settingsDialog: document.getElementById('settings-dialog'),
   themeBtns: Array.from(document.querySelectorAll('[data-theme-choice]')),
   settingTimer: document.getElementById('setting-timer'),
+  settingLiveValidate: document.getElementById('setting-live-validate'),
   settingAccents: document.getElementById('setting-accents'),
   soundPills: Array.from(document.querySelectorAll('#setting-sound-profiles .sound-pill')),
   largePills: Array.from(document.querySelectorAll('#setting-large-pills .large-pill')),
@@ -549,6 +554,11 @@ function loadPreferences() {
   if (savedAccents !== null) {
     state.requireAccents = savedAccents === 'true';
   }
+
+  const savedLiveVal = localStorage.getItem('calc-cifras-live-validate');
+  if (savedLiveVal !== null) {
+    state.liveValidateWords = savedLiveVal === 'true';
+  }
   document.documentElement.dataset.discipline = state.discipline;
   syncSettingsUI();
 }
@@ -565,6 +575,7 @@ function applyTheme(theme, persist = true) {
 
 function syncSettingsUI() {
   dom.settingTimer.checked = state.timerEnabled;
+  dom.settingLiveValidate.checked = state.liveValidateWords;
   dom.settingAccents.checked = state.requireAccents;
   for (const pill of dom.soundPills) {
     const active = pill.dataset.soundProfile === state.soundProfile;
@@ -630,10 +641,15 @@ function cancelCountdown() {
 let confettiAnimId = null;
 let exactCelebrationTimeout = null;
 
-function showExactCelebration(target, usedSec) {
+function showExactCelebration(target, usedSec, title = '¡Cifra exacta!', customSub = null) {
   clearTimeout(exactCelebrationTimeout);
-  const timePart = state.timerEnabled ? ` · en ${usedSec}s` : '';
-  dom.exactCelebrationSub.textContent = `${target}${timePart}`;
+  dom.exactCelebrationTitle.textContent = title;
+  if (customSub !== null) {
+    dom.exactCelebrationSub.textContent = customSub;
+  } else {
+    const timePart = state.timerEnabled ? ` · en ${usedSec}s` : '';
+    dom.exactCelebrationSub.textContent = `${target}${timePart}`;
+  }
   showElement(dom.exactCelebration);
   exactCelebrationTimeout = setTimeout(() => {
     hideElement(dom.exactCelebration);
@@ -749,21 +765,36 @@ function startReadyCountdown() {
   cancelCountdown();
   stopTimer();
   ensureAudio();
+  if (state.discipline === 'letters') {
+    ensureLettersDictionary();
+  }
   window.scrollTo({ top: 0, behavior: 'smooth' });
   state.phase = 'countdown';
   syncPhaseUI();
 
-  let remaining = 3;
-  const tickStep = () => {
+  // Pre-build countdown WAVs once so there is zero jitter during 3-2-1
+  getSoundUrl('cd:1', () =>
+    synthTone({ duration: 0.13, freqStart: 587.33, wave: 'sine', volume: 0.32, attack: 0.006 })
+  );
+  getSoundUrl('cd:0', () =>
+    synthTone({ duration: 0.24, freqStart: 987.77, wave: 'sine', volume: 0.42, attack: 0.006 })
+  );
+
+  // Absolute-clock scheduling: exact 1000ms intervals without drift
+  const t0 = performance.now();
+  const runStep = (stepIndex) => {
     if (state.phase !== 'countdown') return;
-    if (remaining > 0) {
-      dom.countdownNum.textContent = String(remaining);
+    const displayNum = 3 - stepIndex;
+    if (displayNum > 0) {
+      dom.countdownNum.textContent = String(displayNum);
       dom.countdownNum.classList.remove('is-tick');
       void dom.countdownNum.offsetWidth;
       dom.countdownNum.classList.add('is-tick');
-      playCountdownBeep(remaining);
-      remaining--;
-      state.countdownTimer = setTimeout(tickStep, 850);
+      playCountdownBeep(displayNum);
+
+      const nextTarget = t0 + (stepIndex + 1) * 1000;
+      const delay = Math.max(0, nextTarget - performance.now());
+      state.countdownTimer = setTimeout(() => runStep(stepIndex + 1), delay);
     } else {
       playCountdownBeep(0);
       if (state.discipline === 'letters') {
@@ -773,7 +804,7 @@ function startReadyCountdown() {
       }
     }
   };
-  tickStep();
+  runStep(0);
 }
 
 function prepareWelcomeLettersBoard() {
@@ -805,6 +836,8 @@ function loadLettersBoard(letters, { phase = 'playing', startTimer = true } = {}
   }));
   state.wordSlots = [];
   state.foundWords = [];
+  state.lockedWord = '';
+  state.lettersRevealed = false;
   state.accentArmed = false;
   state.exactReached = false;
 
@@ -913,6 +946,7 @@ function clearCurrentWord() {
 
 function resetLettersRound() {
   if (state.phase !== 'playing' || state.discipline !== 'letters') return;
+  hideExactCelebration();
   clearWordFeedback();
   state.accentArmed = false;
   for (const tile of state.letterTiles) {
@@ -920,6 +954,8 @@ function resetLettersRound() {
   }
   state.wordSlots = [];
   state.foundWords = [];
+  state.lockedWord = '';
+  state.lettersRevealed = false;
   renderWordSlots();
   renderFoundWords();
   if (state.timerEnabled) {
@@ -968,9 +1004,27 @@ function clearWordFeedback() {
   dom.wordBar.classList.remove('is-error', 'is-valid');
 }
 
-async function submitCurrentWord() {
-  if (state.phase !== 'playing' || state.discipline !== 'letters') return;
-  if (state.wordSlots.length < 2) return;
+function celebrateIfMaxLetters(canonical) {
+  const rack = state.letterTiles.map((t) => t.char);
+  if (rack.length === 0 || !isDictionaryLoaded()) return false;
+  const best = solveLetters(rack, 1);
+  if (best.bestLength > 0 && canonical.length >= best.bestLength) {
+    playExactChime();
+    launchConfetti();
+    showExactCelebration(
+      canonical.toUpperCase(),
+      getRoundSeconds() - state.timeLeft,
+      '¡Palabra máxima!',
+      `${canonical.toUpperCase()} · ${canonical.length} letras`
+    );
+    return true;
+  }
+  return false;
+}
+
+async function evaluateDeferredWord(wordToCheck) {
+  const rawWord = (wordToCheck || '').trim();
+  if (rawWord.length < 2) return;
 
   if (!isDictionaryLoaded()) {
     showWordFeedback('Cargando diccionario…');
@@ -982,8 +1036,87 @@ async function submitCurrentWord() {
     }
   }
 
-  const rawWord = state.wordSlots.map((s) => s.char).join('');
+  state.lettersRevealed = true;
+  stopTimer();
+
   const check = validateWord(rawWord, { requireAccents: state.requireAccents });
+
+  if (!check.valid) {
+    if (check.reason === 'accent') {
+      showWordFeedback(`Rechazada por tilde · era «${check.suggestion.toUpperCase()}»`);
+    } else {
+      showWordFeedback(`«${rawWord.toUpperCase()}» no está en el diccionario`);
+    }
+    syncLettersUI();
+    return;
+  }
+
+  const canonical = check.canonical;
+  state.foundWords = [{ word: canonical, length: canonical.length }];
+  renderFoundWords();
+
+  const isMax = celebrateIfMaxLetters(canonical);
+  if (!isMax) playExactChime();
+
+  const note = canonical.length < 5 ? ' (en el programa puntúa desde 5)' : '';
+  showWordFeedback(`¡Válida! ${canonical.toUpperCase()} · ${canonical.length} letras${note}`, true);
+  syncLettersUI();
+}
+
+async function submitCurrentWord() {
+  if (state.phase !== 'playing' || state.discipline !== 'letters') return;
+
+  const currentRaw = state.wordSlots.map((s) => s.char).join('');
+
+  // Modo programa real (sin validar sobre la marcha)
+  if (!state.liveValidateWords) {
+    // Si el reloj ya terminó o está desactivado, comprobar directamente
+    if (!state.timerEnabled || state.timeLeft === 0) {
+      const candidate = currentRaw.length >= 2 ? currentRaw : state.lockedWord;
+      if (candidate.length >= 2) {
+        await evaluateDeferredWord(candidate);
+      }
+      return;
+    }
+
+    // Si hay una palabra nueva en las casillas -> fijarla sin revelar validez
+    if (currentRaw.length >= 2) {
+      state.lockedWord = currentRaw;
+      state.lettersRevealed = false;
+      // Limpiar casillas para que puedas seguir pensando otra más larga si quieres
+      for (const slot of state.wordSlots) {
+        const tile = state.letterTiles.find((t) => t.id === slot.tileId);
+        if (tile) tile.used = false;
+      }
+      state.wordSlots = [];
+      state.accentArmed = false;
+      renderWordSlots();
+      showWordFeedback(`Fijada: ${currentRaw.toUpperCase()} (${currentRaw.length}) — se validará al acabar`, true);
+      syncLettersUI();
+      return;
+    }
+
+    // Si ya tenías palabra fijada y pulsas el botón con las casillas vacías -> revelar ya
+    if (state.lockedWord) {
+      await evaluateDeferredWord(state.lockedWord);
+    }
+    return;
+  }
+
+  // Modo entrenar (validar sobre la marcha)
+  if (currentRaw.length < 2) return;
+
+  if (!isDictionaryLoaded()) {
+    showWordFeedback('Cargando diccionario…');
+    try {
+      await loadDictionary(`/words-es.txt?v=${APP_VERSION}`);
+    } catch {
+      showWordFeedback('Error al cargar el diccionario');
+      return;
+    }
+  }
+
+  const check = validateWord(currentRaw, { requireAccents: state.requireAccents });
 
   if (!check.valid) {
     if (check.reason === 'accent') {
@@ -991,7 +1124,7 @@ async function submitCurrentWord() {
     } else if (check.reason === 'short') {
       showWordFeedback('Escribe al menos 2 letras');
     } else {
-      showWordFeedback(`«${rawWord}» no está en el diccionario`);
+      showWordFeedback(`«${currentRaw}» no está en el diccionario`);
     }
     return;
   }
@@ -1007,13 +1140,14 @@ async function submitCurrentWord() {
   state.foundWords.unshift({ word: canonical, length: canonical.length });
   renderFoundWords();
 
-  const isNewBest = canonical.length > prevBest;
-  if (isNewBest) playExactChime();
+  const isMax = celebrateIfMaxLetters(canonical);
+  if (!isMax && canonical.length > prevBest) {
+    playExactChime();
+  }
 
   const note = canonical.length < 5 ? ' (en el programa puntúa desde 5)' : '';
   showWordFeedback(`¡Válida! ${canonical.toUpperCase()} · ${canonical.length} letras${note}`, true);
 
-  // Clear current word so user can keep trying longer words
   for (const slot of state.wordSlots) {
     const tile = state.letterTiles.find((t) => t.id === slot.tileId);
     if (tile) tile.used = false;
@@ -1055,7 +1189,20 @@ function syncLettersUI() {
   dom.btnLetterAccent.setAttribute('aria-pressed', String(state.accentArmed));
   dom.btnLetterBackspace.disabled = state.wordSlots.length === 0;
   dom.btnLetterClear.disabled = state.wordSlots.length === 0;
-  dom.btnLetterSubmit.disabled = state.wordSlots.length < 2;
+
+  if (state.liveValidateWords || !state.timerEnabled || state.timeLeft === 0) {
+    dom.btnLetterSubmit.textContent = 'Comprobar palabra';
+    dom.btnLetterSubmit.disabled = state.wordSlots.length < 2 && !state.lockedWord;
+  } else if (state.wordSlots.length >= 2) {
+    dom.btnLetterSubmit.textContent = state.lockedWord ? 'Cambiar palabra fijada' : 'Fijar palabra';
+    dom.btnLetterSubmit.disabled = false;
+  } else if (state.lockedWord) {
+    dom.btnLetterSubmit.textContent = `Comprobar «${state.lockedWord.toUpperCase()}»`;
+    dom.btnLetterSubmit.disabled = false;
+  } else {
+    dom.btnLetterSubmit.textContent = 'Fijar palabra';
+    dom.btnLetterSubmit.disabled = true;
+  }
 
   updateBestStatus();
   updateTimerVisual();
@@ -1586,17 +1733,21 @@ function updateBestStatus() {
   }
 
   if (state.discipline === 'letters') {
-    if (state.foundWords.length === 0) {
-      dom.bestStatus.className = 'status-pill';
-      lastBestKey = '';
+    if (state.foundWords.length > 0) {
+      const best = state.foundWords.reduce(
+        (acc, cur) => (cur.length > acc.length ? cur : acc),
+        state.foundWords[0]
+      );
+      const cls = best.length >= 7 ? 'is-exact' : best.length >= 5 ? 'is-close' : '';
+      setBestCapsule(best.word.toUpperCase(), `${best.length}`, cls);
       return;
     }
-    const best = state.foundWords.reduce(
-      (acc, cur) => (cur.length > acc.length ? cur : acc),
-      state.foundWords[0]
-    );
-    const cls = best.length >= 7 ? 'is-exact' : best.length >= 5 ? 'is-close' : '';
-    setBestCapsule(best.word.toUpperCase(), `${best.length}`, cls);
+    if (!state.liveValidateWords && state.lockedWord && !state.lettersRevealed) {
+      setBestCapsule(state.lockedWord.toUpperCase(), `${state.lockedWord.length} · fijada`, '');
+      return;
+    }
+    dom.bestStatus.className = 'status-pill';
+    lastBestKey = '';
     return;
   }
 
@@ -1724,7 +1875,17 @@ function startTimer() {
     } else if (state.timeLeft === 0) {
       stopTimer();
       playTimeUp();
-      showToast('Tiempo agotado');
+      if (state.discipline === 'letters' && !state.liveValidateWords && !state.lettersRevealed) {
+        const currentRaw = state.wordSlots.map((s) => s.char).join('');
+        const candidate = state.lockedWord || (currentRaw.length >= 2 ? currentRaw : '');
+        if (candidate) {
+          evaluateDeferredWord(candidate);
+        } else {
+          showToast('Tiempo agotado');
+        }
+      } else {
+        showToast('Tiempo agotado');
+      }
     }
   }, 1000);
 }
@@ -1774,6 +1935,8 @@ function captureSession(discipline, mode) {
     letterTiles: state.letterTiles.map((t) => ({ ...t })),
     wordSlots: state.wordSlots.map((s) => ({ ...s })),
     foundWords: state.foundWords.map((w) => ({ ...w })),
+    lockedWord: state.lockedWord,
+    lettersRevealed: state.lettersRevealed,
     accentArmed: false,
     timeLeft: state.timeLeft,
     hasActiveLiveRound: state.hasActiveLiveRound,
@@ -1799,6 +1962,8 @@ function restoreSession(snap) {
   state.letterTiles = (snap.letterTiles || []).map((t) => ({ ...t }));
   state.wordSlots = (snap.wordSlots || []).map((s) => ({ ...s }));
   state.foundWords = (snap.foundWords || []).map((w) => ({ ...w }));
+  state.lockedWord = snap.lockedWord || '';
+  state.lettersRevealed = Boolean(snap.lettersRevealed);
   state.accentArmed = false;
   state.timeLeft = snap.timeLeft;
   state.hasActiveLiveRound = snap.hasActiveLiveRound;
@@ -2553,6 +2718,14 @@ function bindEvents() {
       }
     });
   }
+
+  dom.settingLiveValidate.addEventListener('change', () => {
+    state.liveValidateWords = dom.settingLiveValidate.checked;
+    localStorage.setItem('calc-cifras-live-validate', String(state.liveValidateWords));
+    if (state.discipline === 'letters') {
+      syncLettersUI();
+    }
+  });
 
   dom.settingAccents.addEventListener('change', () => {
     state.requireAccents = dom.settingAccents.checked;

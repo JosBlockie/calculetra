@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Google+Sans+Code:ital,wght@0,300..700;1,300..700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=1.2.12">
+  <link rel="stylesheet" href="/styles.css?v=1.3.0">
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -36,7 +36,7 @@
       <div class="segmented segmented-mode" role="tablist" aria-label="Modo de juego" data-active="solo">
         <span class="segmented-thumb" aria-hidden="true"></span>
         <button type="button" role="tab" id="tab-solo" class="segmented-btn is-active" aria-selected="true" data-mode="solo">
-          Practicar
+          Práctica
         </button>
         <button type="button" role="tab" id="tab-live" class="segmented-btn" aria-selected="false" data-mode="live">
           En directo
@@ -288,8 +288,8 @@
           </button>
         </div>
 
-        <button type="button" id="btn-letter-submit" class="btn btn-primary letter-submit-btn" disabled title="Comprobar palabra (Enter)">
-          Comprobar palabra
+        <button type="button" id="btn-letter-submit" class="btn btn-primary letter-submit-btn" disabled title="Fijar o comprobar palabra (Enter)">
+          Fijar palabra
         </button>
       </section>
 
@@ -334,7 +334,7 @@
       <a href="https://doscontrauno.com" target="_blank" rel="noopener noreferrer" class="footer-link">doscontrauno.com</a>
     </p>
     <p class="footer-version">
-      <button type="button" id="btn-version-reload" class="footer-version-btn" title="Recargar aplicación">v1.2.12 ↻</button>
+      <button type="button" id="btn-version-reload" class="footer-version-btn" title="Recargar aplicación">v1.3.0 ↻</button>
     </p>
   </footer>
 
@@ -349,7 +349,7 @@
           <polyline points="20 6 9 17 4 12"/>
         </svg>
       </span>
-      <span class="exact-title">¡Cifra exacta!</span>
+      <span id="exact-celebration-title" class="exact-title">¡Cifra exacta!</span>
       <span id="exact-celebration-sub" class="exact-sub"></span>
     </button>
   </div>
@@ -484,6 +484,17 @@
 
         <div class="setting-row setting-row-divider">
           <div class="setting-info">
+            <span class="setting-label">Validar sobre la marcha (Letras)</span>
+            <span class="setting-desc">Desactivado: como en el programa, solo se comprueba al terminar</span>
+          </div>
+          <label class="toggle-chip">
+            <input type="checkbox" id="setting-live-validate">
+            <span class="toggle-track" aria-hidden="true"><span class="toggle-knob"></span></span>
+          </label>
+        </div>
+
+        <div class="setting-row setting-row-divider">
+          <div class="setting-info">
             <span class="setting-label">Exigir tildes (Letras)</span>
             <span class="setting-desc">Como en el programa: una palabra sin su tilde no se da por válida</span>
           </div>
@@ -496,7 +507,7 @@
         <div class="setting-row setting-row-divider">
           <div class="setting-info">
             <span class="setting-label">Aplicación</span>
-            <span id="settings-version-label" class="setting-desc">Versión v1.2.12</span>
+            <span id="settings-version-label" class="setting-desc">Versión v1.3.0</span>
           </div>
           <button type="button" id="btn-settings-reload" class="btn btn-soft-sm">
             Recargar app
@@ -617,6 +628,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="/app.js?v=1.2.12"></script>
+  <script type="module" src="/app.js?v=1.3.0"></script>
 </body>
 </html>
