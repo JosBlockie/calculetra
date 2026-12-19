@@ -1210,13 +1210,14 @@ select:focus-visible {
 
 .tile-btn {
   position: relative;
-  height: 58px;
+  height: 64px;
   border-radius: var(--radius-lg);
   background: var(--surface-solid);
   border: 1.5px solid var(--border);
   box-shadow: var(--shadow-tile);
-  font-size: 1.25rem;
+  font-size: 2rem;
   font-weight: 700;
+  line-height: 1;
   letter-spacing: -0.02em;
   color: var(--text-primary);
   display: grid;
@@ -1298,12 +1299,12 @@ select:focus-visible {
 }
 
 .tile-btn.is-derived {
-  min-width: 78px;
-  flex: 1 0 78px;
-  max-width: 150px;
+  min-width: 84px;
+  flex: 1 0 84px;
+  max-width: 160px;
   padding: 0 14px;
-  height: 52px;
-  font-size: 1.15rem;
+  height: 58px;
+  font-size: 1.75rem;
   background: color-mix(in srgb, var(--accent) 12%, var(--surface-solid));
   border-color: color-mix(in srgb, var(--accent) 44%, transparent);
   color: var(--text-primary);
@@ -1363,13 +1364,14 @@ select:focus-visible {
 
 .op-btn {
   --op-color: var(--text-primary);
-  height: 52px;
+  height: 56px;
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--op-color) 10%, var(--surface-solid));
   border: 1.8px solid color-mix(in srgb, var(--op-color) 52%, transparent);
   color: var(--op-color);
-  font-size: 1.5rem;
+  font-size: 2rem;
   font-weight: 600;
+  line-height: 1;
   display: grid;
   place-items: center;
   transition:
@@ -2842,8 +2844,13 @@ kbd {
   }
 
   .tile-btn {
+    height: 60px;
+    font-size: 1.9rem;
+  }
+
+  .tile-btn.is-derived {
     height: 54px;
-    font-size: 1.2rem;
+    font-size: 1.65rem;
   }
 
   .letters-grid {
@@ -2862,7 +2869,8 @@ kbd {
   }
 
   .op-btn {
-    height: 48px;
+    height: 54px;
+    font-size: 2rem;
   }
 
   .live-six-grid {
