@@ -84,7 +84,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.3.4';
+const APP_VERSION = '1.3.5';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -266,11 +266,29 @@ const dom = {
 };
 
 /* ==========================================================================
-   Safari-proof Audio Engine (In-memory PCM WAV + HTMLAudioElement)
+   Safari & iOS-proof Audio Engine (Single Unlocked HTMLAudioElement + WAV)
    ========================================================================== */
 
 const SAMPLE_RATE = 22050;
 const wavCache = new Map();
+let sharedAudio = null;
+let sharedAudioUnlocked = false;
+
+function getSilentWavUrl() {
+  if (!wavCache.has('silent')) {
+    wavCache.set('silent', encodeWavBlobUrl(new Float32Array(256)));
+  }
+  return wavCache.get('silent');
+}
+
+function getSharedAudio() {
+  if (!sharedAudio) {
+    sharedAudio = new Audio();
+    sharedAudio.playsInline = true;
+    sharedAudio.preload = 'auto';
+  }
+  return sharedAudio;
+}
 
 function encodeWavBlobUrl(samples) {
   const numSamples = samples.length;
@@ -356,9 +374,12 @@ function playWav(key, builder, force = false) {
   if (!state.soundEnabled && !force) return;
   try {
     const url = getSoundUrl(key, builder);
-    const audio = new Audio(url);
-    audio.volume = 0.85;
-    const promise = audio.play();
+    const player = getSharedAudio();
+    player.pause();
+    player.src = url;
+    player.currentTime = 0;
+    player.volume = 0.85;
+    const promise = player.play();
     if (promise && typeof promise.catch === 'function') {
       promise.catch(() => {});
     }
@@ -368,7 +389,27 @@ function playWav(key, builder, force = false) {
 }
 
 function ensureAudio() {
-  // No-op hook kept for callers; HTMLAudioElement unlocks automatically on click/keydown
+  // Unlock the single persistent HTMLAudioElement inside a real user gesture
+  // so iOS Safari allows setInterval playback 20-40s later without blocking.
+  if (sharedAudioUnlocked) return;
+  try {
+    const player = getSharedAudio();
+    player.src = getSilentWavUrl();
+    player.volume = 0.01;
+    const p = player.play();
+    if (p && typeof p.then === 'function') {
+      p.then(() => {
+        player.pause();
+        player.currentTime = 0;
+        player.volume = 0.85;
+        sharedAudioUnlocked = true;
+      }).catch(() => {});
+    } else {
+      sharedAudioUnlocked = true;
+    }
+  } catch {
+    // Ignore
+  }
 }
 
 function playTick(secondsLeft, profileOverride = null, force = false) {
@@ -2855,7 +2896,7 @@ function bindEvents() {
   dom.btnUndo.addEventListener('click', undoLast);
   dom.btnReset.addEventListener('click', resetCalculations);
 
-  document.addEventListener('pointerdown', () => ensureAudio(), { once: true, passive: true });
+  document.addEventListener('click', () => ensureAudio(), { passive: true });
   document.addEventListener('keydown', handleGlobalKeydown);
 }
 
