@@ -84,7 +84,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.3.7';
+const APP_VERSION = '1.3.8';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -266,13 +266,15 @@ const dom = {
 };
 
 /* ==========================================================================
-   Safari & iOS-proof Audio Engine (Single Unlocked HTMLAudioElement + WAV)
+   Safari & iOS-proof Audio Engine (Preloaded Pre-baked WAV Tracks)
    ========================================================================== */
 
 const SAMPLE_RATE = 22050;
 const wavCache = new Map();
 let sharedAudio = null;
 let sharedAudioUnlocked = false;
+let activeTrack = null; // 'countdown' | 'final10' | 'preview' | 'sfx' | null
+let audioPlayGen = 0;
 
 function getSilentWavUrl() {
   if (!wavCache.has('silent')) {
@@ -286,6 +288,9 @@ function getSharedAudio() {
     sharedAudio = new Audio();
     sharedAudio.playsInline = true;
     sharedAudio.preload = 'auto';
+    sharedAudio.addEventListener('ended', () => {
+      activeTrack = null;
+    });
   }
   return sharedAudio;
 }
@@ -370,35 +375,197 @@ function getSoundUrl(key, builder) {
   return wavCache.get(key);
 }
 
-function playWav(key, builder, force = false) {
-  if (!state.soundEnabled && !force) return;
+function buildTickSegments(profile, secondsLeft, baseDelay = 0) {
+  const isTic = secondsLeft % 2 === 0;
+  const isFinalThree = secondsLeft <= 3;
+
+  if (profile === 'clock') {
+    return [
+      {
+        delay: baseDelay,
+        duration: 0.04,
+        freqStart: isTic ? 1900 : 1350,
+        freqEnd: isTic ? 900 : 650,
+        wave: 'triangle',
+        volume: isFinalThree ? 0.55 : 0.42,
+        attack: 0.002,
+      },
+    ];
+  }
+  if (profile === 'minimal') {
+    const f = isTic ? 740 : 620;
+    return [
+      {
+        delay: baseDelay,
+        duration: 0.085,
+        freqStart: isFinalThree ? f * 1.15 : f,
+        wave: 'sine',
+        volume: isFinalThree ? 0.4 : 0.28,
+        attack: 0.006,
+      },
+    ];
+  }
+  if (profile === 'arcade') {
+    return [
+      {
+        delay: baseDelay,
+        duration: 0.075,
+        freqStart: isFinalThree ? 1046.5 : isTic ? 880 : 659.25,
+        wave: 'square',
+        volume: 0.22,
+        attack: 0.003,
+      },
+    ];
+  }
+  // Default: 'bomb'
+  const base = isTic ? 1180 : 880;
+  const segs = [
+    {
+      delay: baseDelay,
+      duration: 0.065,
+      freqStart: isFinalThree ? base * 1.18 : base,
+      freqEnd: 260,
+      wave: isFinalThree ? 'triangle' : 'sine',
+      volume: isFinalThree ? 0.52 : 0.38,
+      attack: 0.004,
+    },
+  ];
+  if (isFinalThree) {
+    segs.push({
+      delay: baseDelay + 0.13,
+      duration: 0.06,
+      freqStart: 1480,
+      freqEnd: 420,
+      wave: 'sine',
+      volume: 0.34,
+      attack: 0.004,
+    });
+  }
+  return segs;
+}
+
+function buildTimeUpSegment(baseDelay = 0) {
+  return {
+    delay: baseDelay,
+    duration: 0.42,
+    freqStart: 440,
+    freqEnd: 190,
+    wave: 'triangle',
+    volume: 0.46,
+    attack: 0.008,
+  };
+}
+
+function buildCountdownFullSamples() {
+  // Sample-exact 3-2-1-GO track: zero JS/AVFoundation jitter between beats
+  return mixSegments(3.32, [
+    { delay: 0.0, duration: 0.13, freqStart: 587.33, wave: 'sine', volume: 0.32, attack: 0.006 },
+    { delay: 1.0, duration: 0.13, freqStart: 587.33, wave: 'sine', volume: 0.32, attack: 0.006 },
+    { delay: 2.0, duration: 0.13, freqStart: 587.33, wave: 'sine', volume: 0.32, attack: 0.006 },
+    { delay: 3.0, duration: 0.24, freqStart: 987.77, wave: 'sine', volume: 0.42, attack: 0.006 },
+  ]);
+}
+
+function buildTimedSequenceSamples(profile, startSeconds) {
+  const segs = [];
+  for (let i = 0; i < startSeconds; i++) {
+    segs.push(...buildTickSegments(profile, startSeconds - i, i));
+  }
+  segs.push(buildTimeUpSegment(startSeconds));
+  return mixSegments(startSeconds + 0.5, segs);
+}
+
+function buildExactSamples() {
+  return mixSegments(0.48, [
+    { delay: 0, duration: 0.26, freqStart: 523.25, wave: 'sine', volume: 0.32 },
+    { delay: 0.075, duration: 0.28, freqStart: 659.25, wave: 'sine', volume: 0.32 },
+    { delay: 0.15, duration: 0.32, freqStart: 783.99, wave: 'sine', volume: 0.34 },
+  ]);
+}
+
+function preloadAudioAssets(profile = state.soundProfile) {
+  getSilentWavUrl();
+  getSoundUrl('countdown:full', buildCountdownFullSamples);
+  getSoundUrl('timeup', () => synthTone(buildTimeUpSegment(0)));
+  getSoundUrl('exact', buildExactSamples);
+  getSoundUrl(`final10:${profile}`, () => buildTimedSequenceSamples(profile, 10));
+  getSoundUrl(`preview:${profile}`, () => buildTimedSequenceSamples(profile, 5));
+}
+
+function stopTrack(trackName = null) {
+  if (!sharedAudio) return;
+  if (trackName !== null && activeTrack !== trackName) return;
+  audioPlayGen++;
+  activeTrack = null;
+  try {
+    sharedAudio.pause();
+  } catch {
+    // Ignore
+  }
+}
+
+function playTrack(trackName, key, builder, { force = false, startAt = 0 } = {}) {
+  if (!state.soundEnabled && !force) return null;
   try {
     const url = getSoundUrl(key, builder);
     const player = getSharedAudio();
+    const gen = ++audioPlayGen;
+    activeTrack = trackName;
+
+    const srcChanged = player.src !== url;
     player.pause();
-    player.src = url;
-    player.currentTime = 0;
+    if (srcChanged) {
+      player.src = url;
+    }
+
+    const seek = () => {
+      if (gen !== audioPlayGen) return;
+      try {
+        player.currentTime = startAt;
+      } catch {
+        // Ignore if not seekable yet
+      }
+    };
+
+    if (startAt > 0 && srcChanged && player.readyState < 1) {
+      player.addEventListener('loadedmetadata', seek, { once: true });
+    } else {
+      seek();
+    }
+
     player.volume = 0.85;
     const promise = player.play();
-    if (promise && typeof promise.catch === 'function') {
-      promise.catch(() => {});
+    if (promise && typeof promise.then === 'function') {
+      promise
+        .then(() => {
+          sharedAudioUnlocked = true;
+        })
+        .catch(() => {
+          if (gen === audioPlayGen) activeTrack = null;
+        });
+    } else {
+      sharedAudioUnlocked = true;
     }
+    return promise;
   } catch {
-    // Ignore if audio playback is restricted
+    activeTrack = null;
+    return null;
   }
 }
 
 function ensureAudio() {
   // Unlock the single persistent HTMLAudioElement inside a real user gesture
-  // so iOS Safari allows setInterval playback 20-40s later without blocking.
-  if (sharedAudioUnlocked) return;
+  // without interrupting any track that is already playing.
+  if (sharedAudioUnlocked || activeTrack !== null) return;
   try {
     const player = getSharedAudio();
+    const gen = ++audioPlayGen;
     player.src = getSilentWavUrl();
     player.volume = 0.01;
     const p = player.play();
     if (p && typeof p.then === 'function') {
       p.then(() => {
+        if (gen !== audioPlayGen) return;
         player.pause();
         player.currentTime = 0;
         player.volume = 0.85;
@@ -417,127 +584,49 @@ function playTick(secondsLeft, profileOverride = null, force = false) {
   const isTic = secondsLeft % 2 === 0;
   const isFinalThree = secondsLeft <= 3;
   const key = `tick:${profile}:${isTic ? 1 : 0}:${isFinalThree ? 1 : 0}`;
-
-  playWav(
+  playTrack(
+    'sfx',
     key,
-    () => {
-      if (profile === 'clock') {
-        return synthTone({
-          duration: 0.04,
-          freqStart: isTic ? 1900 : 1350,
-          freqEnd: isTic ? 900 : 650,
-          wave: 'triangle',
-          volume: isFinalThree ? 0.55 : 0.42,
-          attack: 0.002,
-        });
-      }
-      if (profile === 'minimal') {
-        const f = isTic ? 740 : 620;
-        return synthTone({
-          duration: 0.085,
-          freqStart: isFinalThree ? f * 1.15 : f,
-          wave: 'sine',
-          volume: isFinalThree ? 0.4 : 0.28,
-          attack: 0.006,
-        });
-      }
-      if (profile === 'arcade') {
-        return synthTone({
-          duration: 0.075,
-          freqStart: isFinalThree ? 1046.5 : isTic ? 880 : 659.25,
-          wave: 'square',
-          volume: 0.22,
-          attack: 0.003,
-        });
-      }
-      // Default: 'bomb'
-      const base = isTic ? 1180 : 880;
-      const segs = [
-        {
-          delay: 0,
-          duration: 0.065,
-          freqStart: isFinalThree ? base * 1.18 : base,
-          freqEnd: 260,
-          wave: isFinalThree ? 'triangle' : 'sine',
-          volume: isFinalThree ? 0.52 : 0.38,
-          attack: 0.004,
-        },
-      ];
-      if (isFinalThree) {
-        segs.push({
-          delay: 0.13,
-          duration: 0.06,
-          freqStart: 1480,
-          freqEnd: 420,
-          wave: 'sine',
-          volume: 0.34,
-          attack: 0.004,
-        });
-      }
-      return mixSegments(isFinalThree ? 0.21 : 0.075, segs);
-    },
-    force
+    () => mixSegments(isFinalThree ? 0.21 : 0.09, buildTickSegments(profile, secondsLeft, 0)),
+    { force }
   );
 }
 
-let previewTimeouts = [];
+function playCountdownTrack() {
+  return playTrack('countdown', 'countdown:full', buildCountdownFullSamples);
+}
+
+function playFinal10Track(secondsLeft = 10) {
+  const profile = state.soundProfile;
+  const clamped = Math.max(1, Math.min(10, secondsLeft));
+  const offset = 10 - clamped;
+  return playTrack(
+    'final10',
+    `final10:${profile}`,
+    () => buildTimedSequenceSamples(profile, 10),
+    { startAt: offset }
+  );
+}
 
 function stopSoundPreview() {
-  for (const id of previewTimeouts) clearTimeout(id);
-  previewTimeouts = [];
+  stopTrack('preview');
 }
 
 function previewSoundProfile(profile) {
-  stopSoundPreview();
-  const sequence = [5, 4, 3, 2, 1, 0];
-  sequence.forEach((sec, idx) => {
-    const id = setTimeout(() => {
-      if (sec > 0) {
-        playTick(sec, profile, true);
-      } else {
-        playTimeUp(true);
-      }
-    }, idx * 1000);
-    previewTimeouts.push(id);
-  });
-}
-
-function playCountdownBeep(step) {
-  playWav(`cd:${step === 0 ? 0 : 1}`, () =>
-    synthTone({
-      duration: step === 0 ? 0.24 : 0.13,
-      freqStart: step === 0 ? 987.77 : 587.33,
-      wave: 'sine',
-      volume: step === 0 ? 0.42 : 0.32,
-      attack: 0.006,
-    })
+  playTrack(
+    'preview',
+    `preview:${profile}`,
+    () => buildTimedSequenceSamples(profile, 5),
+    { force: true }
   );
 }
 
 function playTimeUp(force = false) {
-  playWav(
-    'timeup',
-    () =>
-      synthTone({
-        duration: 0.42,
-        freqStart: 440,
-        freqEnd: 190,
-        wave: 'triangle',
-        volume: 0.46,
-        attack: 0.008,
-      }),
-    force
-  );
+  playTrack('sfx', 'timeup', () => synthTone(buildTimeUpSegment(0)), { force });
 }
 
 function playExactChime() {
-  playWav('exact', () =>
-    mixSegments(0.48, [
-      { delay: 0, duration: 0.26, freqStart: 523.25, wave: 'sine', volume: 0.32 },
-      { delay: 0.075, duration: 0.28, freqStart: 659.25, wave: 'sine', volume: 0.32 },
-      { delay: 0.15, duration: 0.32, freqStart: 783.99, wave: 'sine', volume: 0.34 },
-    ])
-  );
+  playTrack('sfx', 'exact', buildExactSamples);
 }
 
 function syncSoundUI() {
@@ -551,7 +640,13 @@ function toggleSound() {
   state.soundEnabled = !state.soundEnabled;
   localStorage.setItem('calc-cifras-sound', String(state.soundEnabled));
   syncSoundUI();
-  if (state.soundEnabled) {
+  if (!state.soundEnabled) {
+    stopTrack();
+    return;
+  }
+  if (state.phase === 'playing' && state.timerRunning && state.timeLeft <= 10 && state.timeLeft > 0) {
+    playFinal10Track(state.timeLeft);
+  } else {
     playTick(10);
   }
 }
@@ -670,9 +765,13 @@ function prepareWelcomeBoard() {
   loadBoard(489, sampleNums, { phase: 'welcome', startTimer: false });
 }
 
-function cancelCountdown() {
+function cancelCountdown({ stopAudio = true } = {}) {
   clearTimeout(state.countdownTimer);
+  cancelAnimationFrame(state.countdownTimer);
   state.countdownTimer = null;
+  if (stopAudio) {
+    stopTrack('countdown');
+  }
 }
 
 /* ==========================================================================
@@ -805,7 +904,6 @@ function startReadyCountdown() {
   hideExactCelebration();
   cancelCountdown();
   stopTimer();
-  ensureAudio();
   if (state.discipline === 'letters') {
     ensureLettersDictionary();
   }
@@ -813,13 +911,9 @@ function startReadyCountdown() {
   state.phase = 'countdown';
   syncPhaseUI();
 
-  // Pre-build countdown WAVs once so there is zero jitter during 3-2-1
-  getSoundUrl('cd:1', () =>
-    synthTone({ duration: 0.13, freqStart: 587.33, wave: 'sine', volume: 0.32, attack: 0.006 })
-  );
-  getSoundUrl('cd:0', () =>
-    synthTone({ duration: 0.24, freqStart: 987.77, wave: 'sine', volume: 0.42, attack: 0.006 })
-  );
+  // Start single pre-baked 3-2-1-GO WAV synchronously inside the user gesture
+  // so the hardware audio DAC clock drives all 4 beats with zero jitter.
+  playCountdownTrack();
 
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const animateNumber = () => {
@@ -835,35 +929,52 @@ function startReadyCountdown() {
     );
   };
 
-  // Let the countdown card mount cleanly first, then run exact 1000ms ticks on absolute clock
+  let lastShownNum = 3;
   dom.countdownNum.textContent = '3';
-  state.countdownTimer = setTimeout(() => {
+  animateNumber();
+
+  let fallbackStart = performance.now();
+
+  const tickCountdown = () => {
     if (state.phase !== 'countdown') return;
-    const t0 = performance.now();
 
-    const runStep = (stepIndex) => {
-      if (state.phase !== 'countdown') return;
-      const displayNum = 3 - stepIndex;
-      if (displayNum > 0) {
-        dom.countdownNum.textContent = String(displayNum);
-        animateNumber();
-        playCountdownBeep(displayNum);
+    let elapsedSec;
+    if (
+      state.soundEnabled &&
+      activeTrack === 'countdown' &&
+      sharedAudio &&
+      !sharedAudio.paused &&
+      sharedAudio.currentTime > 0
+    ) {
+      elapsedSec = sharedAudio.currentTime;
+      // Keep fallback clock aligned in case user mutes mid-countdown
+      fallbackStart = performance.now() - elapsedSec * 1000;
+    } else {
+      elapsedSec = (performance.now() - fallbackStart) / 1000;
+    }
 
-        const nextTarget = t0 + (stepIndex + 1) * 1000;
-        const delay = Math.max(0, nextTarget - performance.now());
-        state.countdownTimer = setTimeout(() => runStep(stepIndex + 1), delay);
+    if (elapsedSec >= 3.0) {
+      // Do NOT stop countdown audio here so the '¡Ya!' beep at 3.000s rings out cleanly
+      cancelCountdown({ stopAudio: false });
+      if (state.discipline === 'letters') {
+        startSoloLettersRound();
       } else {
-        playCountdownBeep(0);
-        if (state.discipline === 'letters') {
-          startSoloLettersRound();
-        } else {
-          startSoloRound();
-        }
+        startSoloRound();
       }
-    };
+      return;
+    }
 
-    runStep(0);
-  }, 120);
+    const expectedNum = elapsedSec >= 2.0 ? 1 : elapsedSec >= 1.0 ? 2 : 3;
+    if (expectedNum !== lastShownNum) {
+      lastShownNum = expectedNum;
+      dom.countdownNum.textContent = String(expectedNum);
+      animateNumber();
+    }
+
+    state.countdownTimer = requestAnimationFrame(tickCountdown);
+  };
+
+  state.countdownTimer = requestAnimationFrame(tickCountdown);
 }
 
 function prepareWelcomeLettersBoard() {
@@ -872,7 +983,7 @@ function prepareWelcomeLettersBoard() {
 }
 
 function startSoloLettersRound() {
-  cancelCountdown();
+  cancelCountdown({ stopAudio: false });
   ensureLettersDictionary();
   const letters = drawTenLetters(state.vowelCount);
   loadLettersBoard(letters, { phase: 'playing', startTimer: state.timerEnabled });
@@ -1268,7 +1379,7 @@ function syncLettersUI() {
 }
 
 function startSoloRound() {
-  cancelCountdown();
+  cancelCountdown({ stopAudio: false });
   const numbers = drawSixTiles();
   const target = generateTarget();
   loadBoard(target, numbers, { phase: 'playing', startTimer: state.timerEnabled });
@@ -1913,36 +2024,64 @@ function updateTimerVisual() {
   }
 }
 
-function stopTimer() {
+function stopTimer({ keepFinalAudio = false } = {}) {
+  clearTimeout(state.timerInterval);
   clearInterval(state.timerInterval);
   state.timerInterval = null;
   state.timerRunning = false;
+  if (!keepFinalAudio) {
+    stopTrack('final10');
+  }
   updateTimerVisual();
 }
 
 function startTimer() {
   if (!state.timerEnabled || state.exactReached || state.timeLeft <= 0) return;
+  clearTimeout(state.timerInterval);
   clearInterval(state.timerInterval);
   state.timerRunning = true;
   updateTimerVisual();
-  state.timerInterval = setInterval(() => {
-    state.timeLeft = Math.max(0, state.timeLeft - 1);
-    updateTimerVisual();
-    syncUI();
-    if (state.timeLeft <= 10 && state.timeLeft > 0) {
-      playTick(state.timeLeft);
-    } else if (state.timeLeft === 0) {
-      stopTimer();
-      playTimeUp();
-      if (state.discipline === 'letters' && !state.liveValidateWords && !state.lettersRevealed) {
-        const currentRaw = state.wordSlots.map((s) => s.char).join('');
-        const candidate = state.lockedWord || (currentRaw.length >= 2 ? currentRaw : '');
-        if (candidate) {
-          evaluateDeferredWord(candidate);
+
+  // If resuming inside the final 10s, resume the single pre-baked final10 track at the exact offset
+  if (state.timeLeft <= 10 && state.timeLeft > 0) {
+    playFinal10Track(state.timeLeft);
+  }
+
+  let nextTickAt = performance.now() + 1000;
+
+  const scheduleNextTick = () => {
+    const delay = Math.max(0, nextTickAt - performance.now());
+    state.timerInterval = setTimeout(() => {
+      if (!state.timerRunning) return;
+      state.timeLeft = Math.max(0, state.timeLeft - 1);
+      updateTimerVisual();
+      syncUI();
+
+      if (state.timeLeft === 10) {
+        // Start single sample-exact 10s-to-0s WAV track once (zero jitter)
+        playFinal10Track(10);
+      } else if (state.timeLeft === 0) {
+        const finalTrackPlaying = activeTrack === 'final10' && sharedAudio && !sharedAudio.paused;
+        stopTimer({ keepFinalAudio: finalTrackPlaying });
+        if (!finalTrackPlaying) {
+          playTimeUp();
         }
+        if (state.discipline === 'letters' && !state.liveValidateWords && !state.lettersRevealed) {
+          const currentRaw = state.wordSlots.map((s) => s.char).join('');
+          const candidate = state.lockedWord || (currentRaw.length >= 2 ? currentRaw : '');
+          if (candidate) {
+            evaluateDeferredWord(candidate);
+          }
+        }
+        return;
       }
-    }
-  }, 1000);
+
+      nextTickAt += 1000;
+      scheduleNextTick();
+    }, delay);
+  };
+
+  scheduleNextTick();
 }
 
 function resetTimer(autoStart) {
@@ -2748,6 +2887,7 @@ function bindEvents() {
       state.soundProfile = pill.dataset.soundProfile;
       localStorage.setItem('calc-cifras-sound-profile', state.soundProfile);
       syncSettingsUI();
+      preloadAudioAssets(state.soundProfile);
       previewSoundProfile(state.soundProfile);
     });
   }
@@ -2898,6 +3038,7 @@ function bindEvents() {
 
 cleanReloadQueryParam();
 loadPreferences();
+preloadAudioAssets();
 setupDialogs();
 bindEvents();
 prepareWelcomeBoard();
