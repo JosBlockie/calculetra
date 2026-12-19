@@ -1,0 +1,296 @@
+/**
+ * Motor de Letras para Calc Cifras:
+ * - Decodifica public/words-es.txt (front-coded, ~361k palabras de 2-10 letras)
+ * - Valida palabras con exigencia estricta de tildes (como en el programa)
+ * - Resuelve las palabras más largas posibles dadas 10 letras en ~20-40 ms
+ * - Genera mazos realistas de vocales y consonantes del español
+ */
+
+const VOWEL_POOL = [
+  ...'AAAAAAAAAAAA',
+  ...'EEEEEEEEEEEE',
+  ...'OOOOOOOOO',
+  ...'IIIIIII',
+  ...'UUUU',
+];
+
+const CONSONANT_POOL = [
+  ...'SSSSSSS',
+  ...'RRRRRR',
+  ...'NNNNNN',
+  ...'LLLLL',
+  ...'TTTTT',
+  ...'DDDDD',
+  ...'CCCC',
+  ...'MMM',
+  ...'PPP',
+  ...'BB',
+  ...'GG',
+  ...'VV',
+  ...'FF',
+  ...'HH',
+  ...'QJZYÑX',
+];
+
+const ACCENT_TO_BASE = {
+  á: 'a',
+  é: 'e',
+  í: 'i',
+  ó: 'o',
+  ú: 'u',
+  ü: 'u',
+};
+
+const BASE_TO_ACCENT = {
+  a: ['á'],
+  e: ['é'],
+  i: ['í'],
+  o: ['ó'],
+  u: ['ú', 'ü'],
+};
+
+let exactSet = null;
+let allWords = null;
+let loadPromise = null;
+
+export function stripAccents(str) {
+  return str
+    .toLowerCase()
+    .replace(/[áéíóúü]/g, (ch) => ACCENT_TO_BASE[ch] || ch);
+}
+
+export function toggleVowelAccent(ch) {
+  const upper = ch.toUpperCase();
+  switch (upper) {
+    case 'A': return 'Á';
+    case 'Á': return 'A';
+    case 'E': return 'É';
+    case 'É': return 'E';
+    case 'I': return 'Í';
+    case 'Í': return 'I';
+    case 'O': return 'Ó';
+    case 'Ó': return 'O';
+    case 'U': return 'Ú';
+    case 'Ú': return 'Ü';
+    case 'Ü': return 'U';
+    default: return upper;
+  }
+}
+
+export function isAccentableVowel(ch) {
+  return /^[AEIOUÁÉÍÓÚÜ]$/i.test(ch);
+}
+
+export function isDictionaryLoaded() {
+  return exactSet !== null;
+}
+
+export function loadDictionaryFromText(text) {
+  const lines = text.split('\n');
+  const set = new Set();
+  const list = new Array(lines.length);
+  let prev = '';
+  let count = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line) continue;
+    const prefixLen = line.charCodeAt(0) - 48; // '0'..'9'
+    const word = prev.slice(0, prefixLen) + line.slice(1);
+    prev = word;
+    set.add(word);
+    list[count++] = word;
+  }
+
+  list.length = count;
+  exactSet = set;
+  allWords = list;
+  return count;
+}
+
+export async function loadDictionary(url = '/words-es.txt?v=1.1.0') {
+  if (exactSet) return allWords.length;
+  if (loadPromise) return loadPromise;
+
+  loadPromise = fetch(url)
+    .then((res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.text();
+    })
+    .then((text) => loadDictionaryFromText(text))
+    .catch((err) => {
+      loadPromise = null;
+      throw err;
+    });
+
+  return loadPromise;
+}
+
+/**
+ * Busca una variante acentuada válida de una palabra (para detectar
+ * si el usuario solo olvidó o puso mal una tilde).
+ */
+function findAccentVariant(lowerWord) {
+  if (!exactSet) return null;
+  const plain = stripAccents(lowerWord);
+
+  // Primero comprobar la forma sin ninguna tilde (por si el usuario puso una tilde de más)
+  if (plain !== lowerWord && exactSet.has(plain)) {
+    return plain;
+  }
+
+  // Probar tilde única en cada vocal (cubre el 99.9% de palabras españolas)
+  for (let i = 0; i < plain.length; i++) {
+    const alts = BASE_TO_ACCENT[plain[i]];
+    if (!alts) continue;
+    for (const alt of alts) {
+      const candidate = plain.slice(0, i) + alt + plain.slice(i + 1);
+      if (candidate !== lowerWord && exactSet.has(candidate)) {
+        return candidate;
+      }
+    }
+  }
+
+  // Caso raro: palabra con diéresis + tilde (ej. lingüísta no, pero pingüínos / argüía)
+  const uIdx = plain.indexOf('u');
+  if (uIdx !== -1) {
+    const withDieresis = plain.slice(0, uIdx) + 'ü' + plain.slice(uIdx + 1);
+    for (let i = 0; i < withDieresis.length; i++) {
+      if (i === uIdx) continue;
+      const alts = BASE_TO_ACCENT[withDieresis[i]];
+      if (!alts) continue;
+      for (const alt of alts) {
+        const candidate = withDieresis.slice(0, i) + alt + withDieresis.slice(i + 1);
+        if (exactSet.has(candidate)) return candidate;
+      }
+    }
+  }
+
+  return null;
+}
+
+export function validateWord(rawWord, { requireAccents = true } = {}) {
+  if (!exactSet) {
+    return { valid: false, reason: 'loading', word: rawWord };
+  }
+
+  const lower = rawWord.trim().toLowerCase();
+  if (lower.length < 2) {
+    return { valid: false, reason: 'short', word: lower };
+  }
+
+  if (exactSet.has(lower)) {
+    return { valid: true, canonical: lower, length: lower.length };
+  }
+
+  const accentMatch = findAccentVariant(lower);
+  if (accentMatch) {
+    if (!requireAccents) {
+      return { valid: true, canonical: accentMatch, length: accentMatch.length };
+    }
+    return {
+      valid: false,
+      reason: 'accent',
+      word: lower,
+      suggestion: accentMatch,
+    };
+  }
+
+  return { valid: false, reason: 'unknown', word: lower };
+}
+
+function charToIdx(ch) {
+  const code = ch.charCodeAt(0);
+  if (code >= 97 && code <= 122) return code - 97; // a..z -> 0..25
+  if (ch === 'ñ') return 26;
+  const base = ACCENT_TO_BASE[ch];
+  if (base) return base.charCodeAt(0) - 97;
+  return -1;
+}
+
+/**
+ * Encuentra las palabras más largas posibles con las letras del atril.
+ */
+export function solveLetters(rackLetters, maxResults = 30) {
+  if (!allWords || rackLetters.length === 0) {
+    return { bestLength: 0, words: [], elapsedMs: 0 };
+  }
+
+  const t0 = performance.now();
+  const rackLen = rackLetters.length;
+  const rackCounts = new Uint8Array(27);
+  for (const raw of rackLetters) {
+    const idx = charToIdx(raw.toLowerCase());
+    if (idx >= 0) rackCounts[idx]++;
+  }
+
+  // Agrupar resultados por longitud (hasta 10)
+  const buckets = Array.from({ length: rackLen + 1 }, () => []);
+  const used = new Uint8Array(27);
+  let bestLength = 0;
+
+  for (let i = 0; i < allWords.length; i++) {
+    const w = allWords[i];
+    const len = w.length;
+    if (len > rackLen) continue;
+    // Pequeña poda: si ya tenemos suficientes palabras de longitud >= bestLength - 1, saltar muy cortas
+    if (bestLength >= 6 && len < bestLength - 2) continue;
+
+    used.fill(0);
+    let ok = true;
+    for (let j = 0; j < len; j++) {
+      const idx = charToIdx(w[j]);
+      if (idx < 0 || ++used[idx] > rackCounts[idx]) {
+        ok = false;
+        break;
+      }
+    }
+
+    if (ok) {
+      if (len > bestLength) bestLength = len;
+      if (buckets[len].length < maxResults) {
+        buckets[len].push(w);
+      }
+    }
+  }
+
+  const topWords = [];
+  for (let len = bestLength; len >= 2 && topWords.length < maxResults; len--) {
+    for (const w of buckets[len]) {
+      topWords.push(w);
+      if (topWords.length >= maxResults) break;
+    }
+  }
+
+  return {
+    bestLength,
+    words: topWords,
+    elapsedMs: Math.round(performance.now() - t0),
+  };
+}
+
+function pickRandom(pool) {
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+/**
+ * Genera 10 letras equilibradas (por defecto 4 o 5 vocales).
+ */
+export function drawTenLetters(vowelSetting = 'auto') {
+  const vowelCount =
+    vowelSetting === 'auto'
+      ? (Math.random() < 0.5 ? 4 : 5)
+      : Math.max(3, Math.min(6, Number(vowelSetting)));
+  const consonantCount = 10 - vowelCount;
+
+  const letters = [];
+  for (let i = 0; i < vowelCount; i++) letters.push(pickRandom(VOWEL_POOL));
+  for (let i = 0; i < consonantCount; i++) letters.push(pickRandom(CONSONANT_POOL));
+
+  // Barajar
+  for (let i = letters.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [letters[i], letters[j]] = [letters[j], letters[i]];
+  }
+  return letters;
+}

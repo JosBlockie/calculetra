@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Calculetra — Cifras y Letras</title>
+  <meta name="description" content="Calculetra: atril interactivo para practicar Cifras (6 números, objetivo 101–999) y Letras (10 letras, tildes estrictas y solucionador).">
+  <meta name="theme-color" content="#252422">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Calculetra">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Google+Sans+Code:ital,wght@0,300..700;1,300..700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css?v=1.2.11">
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="segmented segmented-discipline" id="discipline-dock-pill" role="tablist" aria-label="Disciplina" data-discipline="numbers">
+        <span class="segmented-thumb segmented-thumb-accent" aria-hidden="true"></span>
+        <button type="button" role="tab" id="dock-numbers" class="segmented-btn is-active" aria-selected="true" data-discipline="numbers">
+          Cifras
+        </button>
+        <button type="button" role="tab" id="dock-letters" class="segmented-btn" aria-selected="false" data-discipline="letters">
+          Letras
+        </button>
+      </div>
+
+      <div class="segmented segmented-mode" role="tablist" aria-label="Modo de juego" data-active="solo">
+        <span class="segmented-thumb" aria-hidden="true"></span>
+        <button type="button" role="tab" id="tab-solo" class="segmented-btn is-active" aria-selected="true" data-mode="solo">
+          Practicar
+        </button>
+        <button type="button" role="tab" id="tab-live" class="segmented-btn" aria-selected="false" data-mode="live">
+          En directo
+        </button>
+      </div>
+
+      <div class="topbar-actions">
+        <button type="button" id="btn-sound" class="icon-btn" aria-label="Silenciar sonido" aria-pressed="true" title="Sonido activado">
+          <svg class="icon-sound-on" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+          </svg>
+          <svg class="icon-sound-off" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <line x1="23" y1="9" x2="17" y2="15"/>
+            <line x1="17" y1="9" x2="23" y2="15"/>
+          </svg>
+        </button>
+        <button type="button" id="btn-settings" class="icon-btn" aria-label="Ajustes" title="Ajustes">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
+            <circle cx="12" cy="12" r="3"/>
+          </svg>
+        </button>
+        <button type="button" id="btn-help" class="icon-btn" aria-label="Ayuda, atajos y aviso legal" title="Ayuda (?)">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"/>
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+            <line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <!-- Panel colapsable del modo En directo (orden real: 1º las 6 fichas, 2º el objetivo) -->
+    <section id="live-setup-wrapper" class="collapsible" aria-label="Configurar cifras del programa en directo">
+      <div class="collapsible-inner">
+        <div class="card live-card">
+          <form id="live-form" class="live-form" novalidate>
+            <!-- Paso 1: 6 fichas -->
+            <div class="live-block">
+              <div class="live-block-head">
+                <span class="field-label">1. Las 6 fichas</span>
+                <button type="button" id="btn-live-clear" class="text-btn">Limpiar</button>
+              </div>
+              <div class="live-six-grid" id="live-six-grid">
+                <input class="live-input live-tile-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" placeholder="·" aria-label="Ficha 1" autocomplete="off" data-slot="0">
+                <input class="live-input live-tile-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" placeholder="·" aria-label="Ficha 2" autocomplete="off" data-slot="1">
+                <input class="live-input live-tile-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" placeholder="·" aria-label="Ficha 3" autocomplete="off" data-slot="2">
+                <input class="live-input live-tile-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" placeholder="·" aria-label="Ficha 4" autocomplete="off" data-slot="3">
+                <input class="live-input live-tile-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" placeholder="·" aria-label="Ficha 5" autocomplete="off" data-slot="4">
+                <input class="live-input live-tile-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" placeholder="·" aria-label="Ficha 6" autocomplete="off" data-slot="5">
+              </div>
+
+              <div class="quick-chips" id="quick-chips" aria-label="Selección rápida de fichas">
+                <button type="button" class="quick-chip is-large" data-val="100">100</button>
+                <button type="button" class="quick-chip is-large" data-val="75">75</button>
+                <button type="button" class="quick-chip is-large" data-val="50">50</button>
+                <button type="button" class="quick-chip is-large" data-val="25">25</button>
+                <span class="quick-sep" aria-hidden="true"></span>
+                <button type="button" class="quick-chip" data-val="10">10</button>
+                <button type="button" class="quick-chip" data-val="9">9</button>
+                <button type="button" class="quick-chip" data-val="8">8</button>
+                <button type="button" class="quick-chip" data-val="7">7</button>
+                <button type="button" class="quick-chip" data-val="6">6</button>
+                <button type="button" class="quick-chip" data-val="5">5</button>
+                <button type="button" class="quick-chip" data-val="4">4</button>
+                <button type="button" class="quick-chip" data-val="3">3</button>
+                <button type="button" class="quick-chip" data-val="2">2</button>
+                <button type="button" class="quick-chip" data-val="1">1</button>
+              </div>
+            </div>
+
+            <!-- Paso 2: Objetivo + teclado numérico compacto + botón Empezar -->
+            <div class="live-bottom-row">
+              <div class="live-target-group">
+                <label for="live-target" class="field-label">2. Objetivo (101–999)</label>
+                <input id="live-target" class="live-input live-input-target" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" placeholder="···" autocomplete="off">
+              </div>
+              <button type="submit" id="btn-live-start" class="btn btn-primary live-submit-btn">Empezar</button>
+            </div>
+
+            <div class="numpad" id="live-numpad" role="group" aria-label="Teclado numérico para el objetivo">
+              <button type="button" class="numpad-key" data-digit="1">1</button>
+              <button type="button" class="numpad-key" data-digit="2">2</button>
+              <button type="button" class="numpad-key" data-digit="3">3</button>
+              <button type="button" class="numpad-key" data-digit="4">4</button>
+              <button type="button" class="numpad-key" data-digit="5">5</button>
+              <button type="button" class="numpad-key" data-digit="6">6</button>
+              <button type="button" class="numpad-key" data-digit="7">7</button>
+              <button type="button" class="numpad-key" data-digit="8">8</button>
+              <button type="button" class="numpad-key" data-digit="9">9</button>
+              <button type="button" class="numpad-key numpad-key-muted" data-action="clear" aria-label="Borrar objetivo">C</button>
+              <button type="button" class="numpad-key" data-digit="0">0</button>
+              <button type="button" class="numpad-key numpad-key-muted" data-action="back" aria-label="Borrar último dígito">⌫</button>
+            </div>
+
+            <p id="live-error" class="inline-error" role="status" aria-live="polite"></p>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- Panel colapsable del modo En directo (Letras: 10 letras del plató) -->
+    <section id="letters-live-wrapper" class="collapsible" aria-label="Configurar letras del programa en directo">
+      <div class="collapsible-inner">
+        <div class="card live-card">
+          <form id="letters-live-form" class="live-form" novalidate>
+            <div class="live-block">
+              <div class="live-block-head">
+                <label for="letters-live-input" class="field-label">Las 10 letras de la tele</label>
+                <span id="letters-live-count" class="live-count-badge">0 / 10</span>
+              </div>
+              <input id="letters-live-input" class="live-input live-letters-input" type="text" maxlength="20" placeholder="" autocomplete="off" autocapitalize="characters" spellcheck="false">
+              <div id="letters-live-preview" class="letters-live-preview" aria-hidden="true"></div>
+            </div>
+
+            <div class="live-letters-actions">
+              <button type="button" id="btn-letters-live-clear" class="text-btn">Limpiar</button>
+              <button type="submit" id="btn-letters-live-start" class="btn btn-primary live-submit-btn">Empezar</button>
+            </div>
+
+            <p id="letters-live-error" class="inline-error" role="status" aria-live="polite"></p>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- Contenedor de juego (se repliega suavemente mientras configuras En directo) -->
+    <div id="game-stage" class="game-stage">
+      <div class="game-stage-inner">
+        <!-- Círculo central: Objetivo + Cronómetro integrado + Pausa -->
+        <section class="hero-stage" id="hero-stage" aria-label="Número objetivo y cronómetro">
+      <button type="button" id="target-circle" class="target-circle is-welcome" aria-label="Empezar a jugar">
+        <svg class="circle-svg" viewBox="0 0 160 160" aria-hidden="true">
+          <circle class="circle-track" cx="80" cy="80" r="72"/>
+          <circle id="timer-progress" class="circle-progress" cx="80" cy="80" r="72"/>
+        </svg>
+
+        <div class="circle-content">
+          <!-- Estado normal: número objetivo + segundos sutiles -->
+          <div id="circle-active" class="circle-view" hidden>
+            <span id="target-display" class="target-number">---</span>
+            <span id="timer-sub" class="timer-sub">45s</span>
+          </div>
+
+          <!-- Estado pausa (solo oculta objetivo en modo Practicar) -->
+          <div id="circle-paused" class="circle-view" hidden>
+            <span class="play-icon" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M7.5 4.8c0-1.1 1.2-1.8 2.2-1.2l10.2 6.2c.9.5.9 1.9 0 2.4L9.7 18.4c-1 .6-2.2-.1-2.2-1.2V4.8z"/>
+              </svg>
+            </span>
+            <span id="paused-time" class="circle-label">En pausa</span>
+          </div>
+        </div>
+      </button>
+
+      <!-- Cápsula de mejor aproximación (solo visible tras operar) -->
+      <div id="best-pill-wrap" class="best-pill-wrap">
+        <div id="best-status" class="status-pill" aria-live="polite">
+          <span id="best-value" class="best-value"></span>
+          <span id="best-delta" class="best-delta"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Zona interactiva del tablero (se desenfoca en bienvenida / pausa en Practicar / edición en directo) -->
+    <div id="play-area" class="play-area is-blurred">
+      <!-- Mesa de cálculo (Cifras) -->
+      <section class="card board-card" id="numbers-board" aria-label="Mesa de cálculo">
+        <!-- Visor de expresión en curso -->
+        <div class="expression-bar" id="expression-bar">
+          <div class="expr-slots" aria-live="polite">
+            <span id="slot-a" class="expr-slot is-empty" aria-label="Primer operando">—</span>
+            <span id="slot-op" class="expr-slot expr-slot-op is-empty" aria-label="Operador">·</span>
+            <span id="slot-b" class="expr-slot is-empty" aria-label="Segundo operando">—</span>
+          </div>
+          <div class="expr-meta">
+            <span id="kbd-buffer" class="kbd-buffer" hidden></span>
+            <span id="expr-feedback" class="expr-feedback" role="status" aria-live="polite"></span>
+          </div>
+        </div>
+
+        <!-- Las 6 fichas en 3x2 en todas las pantallas -->
+        <div id="base-tiles" class="tiles-grid" role="group" aria-label="Seis fichas"></div>
+
+        <!-- Resultados intermedios (aparecen suavemente al operar) -->
+        <div id="derived-section" class="derived-wrapper">
+          <div class="derived-inner">
+            <div id="derived-tiles" class="derived-grid" role="group" aria-label="Resultados intermedios"></div>
+          </div>
+        </div>
+
+        <!-- Operadores -->
+        <div class="operators-group" role="group" aria-label="Operadores aritméticos">
+          <button type="button" class="op-btn" data-op="+" aria-label="Sumar">+</button>
+          <button type="button" class="op-btn" data-op="−" aria-label="Restar">−</button>
+          <button type="button" class="op-btn" data-op="×" aria-label="Multiplicar">×</button>
+          <button type="button" class="op-btn" data-op="÷" aria-label="Dividir">÷</button>
+        </div>
+
+        <!-- Deshacer y Reiniciar (50/50) -->
+        <div class="edit-group">
+          <button type="button" id="btn-undo" class="action-btn" disabled title="Deshacer (Backspace)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 14 4 9l5-5"/>
+              <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>
+            </svg>
+            <span>Deshacer</span>
+          </button>
+          <button type="button" id="btn-reset" class="action-btn" disabled title="Reiniciar (R)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+              <path d="M3 3v5h5"/>
+            </svg>
+            <span>Reiniciar</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Mesa de Letras (10 fichas, tildes y validación) -->
+      <section class="card board-card" id="letters-board" hidden aria-label="Mesa de letras">
+        <div class="word-bar" id="word-bar">
+          <div id="word-slots" class="word-slots" aria-live="polite" aria-label="Palabra en construcción"></div>
+          <span id="word-feedback" class="word-feedback" role="status" aria-live="polite"></span>
+        </div>
+
+        <div id="letter-tiles" class="letters-grid" role="group" aria-label="Diez letras"></div>
+
+        <div class="letters-controls">
+          <button type="button" id="btn-letter-accent" class="action-btn accent-btn" title="Poner o quitar tilde (´)">
+            <span class="accent-glyph" aria-hidden="true">´</span>
+            <span>Tilde</span>
+          </button>
+          <button type="button" id="btn-letter-backspace" class="action-btn" disabled title="Borrar letra (Backspace)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/>
+              <line x1="18" y1="9" x2="12" y2="15"/>
+              <line x1="12" y1="9" x2="18" y2="15"/>
+            </svg>
+            <span>Borrar</span>
+          </button>
+          <button type="button" id="btn-letter-clear" class="action-btn" disabled title="Limpiar palabra (Esc)">
+            <span>Limpiar</span>
+          </button>
+        </div>
+
+        <button type="button" id="btn-letter-submit" class="btn btn-primary letter-submit-btn" disabled title="Comprobar palabra (Enter)">
+          Comprobar palabra
+        </button>
+      </section>
+
+      <!-- Palabras válidas encontradas en la ronda de Letras -->
+      <section id="words-history-wrapper" class="collapsible history-collapsible" aria-label="Palabras encontradas">
+        <div class="collapsible-inner">
+          <div class="card history-card">
+            <ul id="words-history-list" class="words-history-list"></ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- Historial de pasos (oculto hasta que haya al menos 1 paso) -->
+      <section id="history-wrapper" class="collapsible history-collapsible" aria-label="Historial de operaciones">
+        <div class="collapsible-inner">
+          <div class="card history-card">
+            <ol id="history-list" class="history-list"></ol>
+          </div>
+        </div>
+      </section>
+
+      <!-- Botones inferiores: Solución, Reiniciar (en Letras) y Nueva / Editar -->
+      <div id="bottom-actions" class="bottom-actions">
+        <button type="button" id="btn-solve" class="btn btn-outline-accent" title="Ver solución (S)">
+          Solución
+        </button>
+        <button type="button" id="btn-letters-reset" class="btn btn-outline-accent" hidden title="Reiniciar ronda y reloj (R)">
+          Reiniciar
+        </button>
+        <button type="button" id="btn-primary-round" class="btn btn-outline-accent is-primary-outline" title="Nueva cifra (N)">
+          Nueva
+        </button>
+      </div>
+    </div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <p class="footer-dedication">Para Con ❤️</p>
+    <p>
+      <a href="https://doscontrauno.com" target="_blank" rel="noopener noreferrer" class="footer-link">doscontrauno.com</a>
+    </p>
+    <p class="footer-version">
+      <button type="button" id="btn-version-reload" class="footer-version-btn" title="Recargar aplicación">v1.2.11 ↻</button>
+    </p>
+  </footer>
+
+  <!-- Canvas de confeti para celebración de cifra exacta -->
+  <canvas id="confetti-canvas" class="confetti-canvas" aria-hidden="true"></canvas>
+
+  <!-- Celebración centrada de cifra exacta -->
+  <div id="exact-celebration" class="exact-celebration" role="status" aria-live="polite" hidden>
+    <button type="button" id="exact-celebration-card" class="exact-celebration-card" title="Toca para cerrar">
+      <span class="exact-icon" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="20 6 9 17 4 12"/>
+        </svg>
+      </span>
+      <span class="exact-title">¡Cifra exacta!</span>
+      <span id="exact-celebration-sub" class="exact-sub"></span>
+    </button>
+  </div>
+
+  <!-- Píldora flotante de nueva versión disponible -->
+  <button type="button" id="update-banner" class="update-banner" hidden>
+    <span id="update-banner-text">Nueva versión disponible</span>
+    <span class="update-banner-cta">Actualizar</span>
+  </button>
+
+  <!-- Overlay de bienvenida centrada + Cuenta atrás 3-2-1 -->
+  <div id="welcome-overlay" class="welcome-overlay" role="region" aria-label="Bienvenida">
+    <div id="welcome-card" class="welcome-card">
+      <span class="welcome-mark" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <path d="M5 8h6M8 5v6"/>
+          <path d="M13 8h6"/>
+          <path d="M5.5 15.5l5 5M10.5 15.5l-5 5"/>
+          <path d="M13 18h6"/>
+        </svg>
+      </span>
+      <h1 class="welcome-title">Calculetra</h1>
+      <p id="welcome-text" class="welcome-text">Combina 6 números con +, −, × y ÷ para alcanzar la cifra exacta antes de que acabe el tiempo.</p>
+      <button type="button" id="btn-welcome-play" class="btn btn-primary welcome-play-btn">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M7.5 4.8c0-1.1 1.2-1.8 2.2-1.2l10.2 6.2c.9.5.9 1.9 0 2.4L9.7 18.4c-1 .6-2.2-.1-2.2-1.2V4.8z"/>
+        </svg>
+        <span>Jugar</span>
+      </button>
+    </div>
+
+    <div id="countdown-card" class="countdown-card" hidden aria-live="assertive">
+      <span class="countdown-eyebrow">¡Prepárate!</span>
+      <span id="countdown-num" class="countdown-num">3</span>
+    </div>
+  </div>
+
+  <!-- Toast flotante -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- Modal: Ajustes -->
+  <dialog id="settings-dialog" class="modal" closedby="any" aria-labelledby="settings-title">
+    <div class="modal-surface">
+      <div class="modal-header">
+        <div>
+          <span class="section-eyebrow">Preferencias</span>
+          <h1 id="settings-title" class="modal-title">Ajustes</h1>
+        </div>
+        <button type="button" class="icon-btn modal-close" data-close-dialog aria-label="Cerrar">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-body settings-body">
+        <div class="setting-row">
+          <div class="setting-info">
+            <span class="setting-label">Apariencia</span>
+            <span class="setting-desc">Tema claro u oscuro</span>
+          </div>
+          <div class="mini-segmented" role="group" aria-label="Tema">
+            <button type="button" class="mini-seg-btn" data-theme-choice="light">Claro</button>
+            <button type="button" class="mini-seg-btn" data-theme-choice="dark">Oscuro</button>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <span class="setting-label">Temporizador (45s)</span>
+            <span class="setting-desc">Cuenta atrás en el borde del objetivo</span>
+          </div>
+          <label class="toggle-chip">
+            <input type="checkbox" id="setting-timer" checked>
+            <span class="toggle-track" aria-hidden="true"><span class="toggle-knob"></span></span>
+          </label>
+        </div>
+
+        <div class="setting-row setting-row-col">
+          <div class="setting-info">
+            <span class="setting-label">Sonido de los últimos 10s</span>
+            <span class="setting-desc">Toca cualquier estilo para escucharlo y seleccionarlo</span>
+          </div>
+          <div class="sound-profiles" id="setting-sound-profiles" role="group" aria-label="Estilo de sonido">
+            <button type="button" class="sound-pill is-active" data-sound-profile="bomb">
+              <span>Bomba</span>
+              <span class="sound-play-dot" aria-hidden="true">▶</span>
+            </button>
+            <button type="button" class="sound-pill" data-sound-profile="clock">
+              <span>Reloj</span>
+              <span class="sound-play-dot" aria-hidden="true">▶</span>
+            </button>
+            <button type="button" class="sound-pill" data-sound-profile="minimal">
+              <span>Minimal</span>
+              <span class="sound-play-dot" aria-hidden="true">▶</span>
+            </button>
+            <button type="button" class="sound-pill" data-sound-profile="arcade">
+              <span>Retro</span>
+              <span class="sound-play-dot" aria-hidden="true">▶</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="setting-row setting-row-col">
+          <div class="setting-info">
+            <span class="setting-label">Fichas grandes (25, 50, 75, 100)</span>
+            <span class="setting-desc">Auto realiza el sorteo real de 6 fichas sobre las 24 del programa</span>
+          </div>
+          <div class="large-pills" id="setting-large-pills" role="group" aria-label="Cantidad de fichas grandes">
+            <button type="button" class="large-pill is-active" data-large="auto">Auto</button>
+            <button type="button" class="large-pill" data-large="0">0</button>
+            <button type="button" class="large-pill" data-large="1">1</button>
+            <button type="button" class="large-pill" data-large="2">2</button>
+            <button type="button" class="large-pill" data-large="3">3</button>
+            <button type="button" class="large-pill" data-large="4">4</button>
+          </div>
+        </div>
+
+        <div class="setting-row setting-row-col">
+          <div class="setting-info">
+            <span class="setting-label">Vocales (Letras)</span>
+            <span class="setting-desc">En el programa se eligen entre 3 y 6 vocales</span>
+          </div>
+          <div class="vowel-pills" id="setting-vowel-pills" role="group" aria-label="Cantidad de vocales">
+            <button type="button" class="large-pill is-active" data-vowels="auto">Auto</button>
+            <button type="button" class="large-pill" data-vowels="3">3</button>
+            <button type="button" class="large-pill" data-vowels="4">4</button>
+            <button type="button" class="large-pill" data-vowels="5">5</button>
+            <button type="button" class="large-pill" data-vowels="6">6</button>
+          </div>
+        </div>
+
+        <div class="setting-row setting-row-divider">
+          <div class="setting-info">
+            <span class="setting-label">Exigir tildes (Letras)</span>
+            <span class="setting-desc">Como en el programa: una palabra sin su tilde no se da por válida</span>
+          </div>
+          <label class="toggle-chip">
+            <input type="checkbox" id="setting-accents" checked>
+            <span class="toggle-track" aria-hidden="true"><span class="toggle-knob"></span></span>
+          </label>
+        </div>
+
+        <div class="setting-row setting-row-divider">
+          <div class="setting-info">
+            <span class="setting-label">Aplicación</span>
+            <span id="settings-version-label" class="setting-desc">Versión v1.2.11</span>
+          </div>
+          <button type="button" id="btn-settings-reload" class="btn btn-soft-sm">
+            Recargar app
+          </button>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" data-close-dialog autofocus>Listo</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Modal: Solucionador -->
+  <dialog id="solver-dialog" class="modal" closedby="any" aria-labelledby="solver-title">
+    <div class="modal-surface">
+      <div class="modal-header">
+        <div>
+          <span class="section-eyebrow">Solucionador</span>
+          <h1 id="solver-title" class="modal-title">Solución óptima</h1>
+        </div>
+        <button type="button" class="icon-btn modal-close" data-close-dialog aria-label="Cerrar">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <div id="solver-body" class="modal-body">
+        <div id="solver-summary" class="solver-summary"></div>
+        <ol id="solver-steps" class="solver-steps"></ol>
+        <p id="solver-meta" class="solver-meta"></p>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" data-close-dialog autofocus>Cerrar</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Modal: Ayuda, Atajos y Aviso legal -->
+  <dialog id="help-dialog" class="modal" closedby="any" aria-labelledby="help-title">
+    <div class="modal-surface">
+      <div class="modal-header">
+        <div>
+          <span class="section-eyebrow">Guía rápida</span>
+          <h1 id="help-title" class="modal-title">Cómo jugar y atajos</h1>
+        </div>
+        <button type="button" class="icon-btn modal-close" data-close-dialog aria-label="Cerrar">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-body help-body">
+        <section class="help-section">
+          <h2>Reglas de las cifras</h2>
+          <ul>
+            <li>Combina las <strong>6 fichas</strong> mediante <code>+</code>, <code>−</code>, <code>×</code> y <code>÷</code> para alcanzar el número objetivo (101–999) o quedarte lo más cerca posible.</li>
+            <li>El sorteo en modo <strong>Practicar</strong> usa las 24 fichas clásicas (dos de cada del 1 al 10, más 25, 50, 75 y 100).</li>
+            <li>Cada ficha solo puede usarse <strong>una vez</strong>; no es obligatorio usarlas todas.</li>
+            <li>Todos los resultados intermedios deben ser <strong>enteros positivos</strong> (sin negativos, sin ceros y solo divisiones exactas).</li>
+            <li>Toca el círculo del número objetivo para <strong>pausar o reanudar</strong> la partida.</li>
+          </ul>
+        </section>
+
+        <section class="help-section">
+          <h2>Reglas de las letras</h2>
+          <ul>
+            <li>Forma la palabra más larga posible en <strong>30 segundos</strong> usando las <strong>10 letras</strong> disponibles (en el programa puntúan desde 5 letras).</li>
+            <li>Se admiten plurales, femeninos y verbos conjugados. <strong>Las tildes cuentan</strong>: toca el botón <code>´</code> o toca cualquier vocal ya escrita arriba para poner o quitar la tilde (en la <code>U</code> cicla <code>U → Ú → Ü</code>).</li>
+            <li>Diccionario libre RLA-ES v2.9 ampliado con novedades RAE 2023–2025, con enlace directo a <code>dle.rae.es</code> en cada palabra.</li>
+          </ul>
+        </section>
+
+        <section class="help-section">
+          <h2>Atajos de teclado</h2>
+          <div class="shortcuts-grid">
+            <div class="shortcut-row"><span>Seleccionar ficha por valor</span><kbd>0</kbd>–<kbd>9</kbd></div>
+            <div class="shortcut-row"><span>Elegir operador</span><span><kbd>+</kbd> <kbd>-</kbd> <kbd>*</kbd> <kbd>/</kbd></span></div>
+            <div class="shortcut-row"><span>Deshacer paso o selección</span><kbd>⌫</kbd></div>
+            <div class="shortcut-row"><span>Limpiar selección actual</span><kbd>Esc</kbd></div>
+            <div class="shortcut-row"><span>Reiniciar operaciones</span><kbd>R</kbd></div>
+            <div class="shortcut-row"><span>Nueva cifra (Practicar)</span><kbd>N</kbd></div>
+            <div class="shortcut-row"><span>Ver solución</span><kbd>S</kbd></div>
+            <div class="shortcut-row"><span>Pausar / reanudar reloj</span><kbd>Espacio</kbd></div>
+          </div>
+          <p class="help-tip">Truco: tras obtener un resultado, pulsa directamente un operador para encadenarlo sin volver a seleccionarlo.</p>
+        </section>
+
+        <section class="help-section legal-box">
+          <h2>Aviso legal</h2>
+          <p>
+            <strong>Calculetra</strong> es un proyecto personal de <a href="https://doscontrauno.com" target="_blank" rel="noopener noreferrer" class="footer-link">doscontrauno.com</a>, gratuito y sin ánimo de lucro, creado con fines de entretenimiento y cálculo mental. No está afiliado, patrocinado, autorizado ni vinculado en modo alguno con RTVE, La 2, France Télévisions ni con los titulares de la marca o formato televisivo <em>Cifras y Letras</em>.
+          </p>
+        </section>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" data-close-dialog autofocus>Entendido</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script type="module" src="/app.js?v=1.2.11"></script>
+</body>
+</html>

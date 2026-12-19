@@ -1,0 +1,2624 @@
+import { solveNumbers } from './solver.js';
+import {
+  drawTenLetters,
+  isAccentableVowel,
+  isDictionaryLoaded,
+  loadDictionary,
+  solveLetters,
+  stripAccents,
+  toggleVowelAccent,
+  validateWord,
+} from './letters-engine.js';
+
+/* ==========================================================================
+   Feature detection & Modern Web Animation Helpers
+   ========================================================================== */
+
+let supportsDisplayTransition;
+function canTransitionDisplay() {
+  if (supportsDisplayTransition !== undefined) return supportsDisplayTransition;
+  if (!window.CSS?.supports?.('transition-behavior', 'allow-discrete') || !document.body) {
+    return false;
+  }
+  const probe = document.createElement('div');
+  probe.style.cssText = 'transition: display 1s allow-discrete !important; display: block;';
+  document.body.appendChild(probe);
+  getComputedStyle(probe).display;
+  probe.style.display = 'none';
+  supportsDisplayTransition = getComputedStyle(probe).display === 'block';
+  probe.remove();
+  return supportsDisplayTransition;
+}
+
+function supportsTopLayerExit() {
+  return Boolean(window.CSS?.supports?.('overlay', 'auto') && canTransitionDisplay());
+}
+
+async function waitForAnimations(el, timeoutMs = 450) {
+  const animations = el.getAnimations?.({ subtree: true }) ?? [];
+  if (animations.length === 0) return;
+  await Promise.race([
+    Promise.allSettled(animations.map((a) => a.finished)),
+    new Promise((r) => setTimeout(r, timeoutMs)),
+  ]);
+}
+
+async function hideElement(el) {
+  if (el.hidden) return;
+  if (canTransitionDisplay()) {
+    el.hidden = true;
+    return;
+  }
+  el.setAttribute('data-closing', '');
+  await waitForAnimations(el);
+  if (el.hasAttribute('data-closing')) {
+    el.removeAttribute('data-closing');
+    el.hidden = true;
+  }
+}
+
+function showElement(el) {
+  el.removeAttribute('data-closing');
+  el.hidden = false;
+}
+
+async function removeAnimated(el) {
+  if (!el || !el.isConnected) return;
+  el.setAttribute('data-closing', '');
+  await waitForAnimations(el, 350);
+  el.remove();
+}
+
+async function closeTopLayer(dialog) {
+  if (!dialog.open) return;
+  if (!supportsTopLayerExit()) {
+    dialog.setAttribute('data-closing', '');
+    await waitForAnimations(dialog, 360);
+    if (!dialog.hasAttribute('data-closing')) return;
+    dialog.removeAttribute('data-closing');
+  }
+  dialog.close();
+}
+
+/* ==========================================================================
+   Official 24-Tile Deck & State
+   ========================================================================== */
+
+const APP_VERSION = '1.2.11';
+const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
+const LARGE_DECK = [25, 50, 75, 100];
+const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
+const NUMBERS_SECONDS = 45;
+const LETTERS_SECONDS = 30;
+const RING_CIRCUMFERENCE = 2 * Math.PI * 72; // r = 72
+
+function getRoundSeconds() {
+  return state.discipline === 'letters' ? LETTERS_SECONDS : NUMBERS_SECONDS;
+}
+
+const state = {
+  discipline: 'numbers', // 'numbers' | 'letters'
+  mode: 'solo', // 'solo' (Practicar) | 'live' (En directo)
+  phase: 'welcome', // 'welcome' | 'countdown' | 'playing' | 'paused' | 'live-setup'
+  largeCount: 'auto', // 'auto' | '0' | '1' | '2' | '3' | '4'
+  vowelCount: 'auto', // 'auto' | '3' | '4' | '5' | '6'
+  soundProfile: 'bomb', // 'bomb' | 'clock' | 'minimal' | 'arcade'
+  requireAccents: true,
+  target: 0,
+  tiles: [], // { id, value, isDerived, used, stepId }
+  steps: [], // { id, aId, bId, aVal, bVal, op, result, resultTileId }
+  selectedA: null,
+  selectedOp: null,
+  nextTileId: 1,
+  nextStepId: 1,
+  exactReached: false,
+  // Letters state
+  letterTiles: [], // { id, char, used }
+  wordSlots: [], // { tileId, char }
+  foundWords: [], // { word, length }
+  accentArmed: false,
+  hasActiveLiveLetters: false,
+  // Timer & UI state
+  timerEnabled: true,
+  soundEnabled: true,
+  timerRunning: false,
+  timeLeft: NUMBERS_SECONDS,
+  timerInterval: null,
+  countdownTimer: null,
+  kbdBuffer: '',
+  kbdTimeout: null,
+  toastTimeout: null,
+  feedbackTimeout: null,
+  wordFeedbackTimeout: null,
+  activeLiveSlot: 0,
+  hasActiveLiveRound: false,
+};
+
+const sessions = {
+  'numbers:solo': null,
+  'numbers:live': null,
+  'letters:solo': null,
+  'letters:live': null,
+};
+
+/* ==========================================================================
+   DOM References
+   ========================================================================== */
+
+const dom = {
+  segmented: document.querySelector('.segmented-mode'),
+  tabSolo: document.getElementById('tab-solo'),
+  tabLive: document.getElementById('tab-live'),
+  btnSound: document.getElementById('btn-sound'),
+  btnSettings: document.getElementById('btn-settings'),
+  btnHelp: document.getElementById('btn-help'),
+  confettiCanvas: document.getElementById('confetti-canvas'),
+  exactCelebration: document.getElementById('exact-celebration'),
+  exactCelebrationCard: document.getElementById('exact-celebration-card'),
+  exactCelebrationSub: document.getElementById('exact-celebration-sub'),
+
+  welcomeOverlay: document.getElementById('welcome-overlay'),
+  welcomeCard: document.getElementById('welcome-card'),
+  welcomeText: document.getElementById('welcome-text'),
+  countdownCard: document.getElementById('countdown-card'),
+  countdownNum: document.getElementById('countdown-num'),
+  btnWelcomePlay: document.getElementById('btn-welcome-play'),
+  gameStage: document.getElementById('game-stage'),
+  heroStage: document.getElementById('hero-stage'),
+
+  dockPill: document.getElementById('discipline-dock-pill'),
+  dockNumbers: document.getElementById('dock-numbers'),
+  dockLetters: document.getElementById('dock-letters'),
+
+  liveWrapper: document.getElementById('live-setup-wrapper'),
+  liveForm: document.getElementById('live-form'),
+  liveTarget: document.getElementById('live-target'),
+  liveTileInputs: Array.from(document.querySelectorAll('.live-tile-input')),
+  liveError: document.getElementById('live-error'),
+  btnLiveClear: document.getElementById('btn-live-clear'),
+  quickChips: document.getElementById('quick-chips'),
+  liveNumpad: document.getElementById('live-numpad'),
+
+  lettersLiveWrapper: document.getElementById('letters-live-wrapper'),
+  lettersLiveForm: document.getElementById('letters-live-form'),
+  lettersLiveInput: document.getElementById('letters-live-input'),
+  lettersLiveCount: document.getElementById('letters-live-count'),
+  lettersLivePreview: document.getElementById('letters-live-preview'),
+  lettersLiveError: document.getElementById('letters-live-error'),
+  btnLettersLiveClear: document.getElementById('btn-letters-live-clear'),
+
+  numbersBoard: document.getElementById('numbers-board'),
+  lettersBoard: document.getElementById('letters-board'),
+  wordBar: document.getElementById('word-bar'),
+  wordSlots: document.getElementById('word-slots'),
+  wordFeedback: document.getElementById('word-feedback'),
+  letterTiles: document.getElementById('letter-tiles'),
+  btnLetterAccent: document.getElementById('btn-letter-accent'),
+  btnLetterBackspace: document.getElementById('btn-letter-backspace'),
+  btnLetterClear: document.getElementById('btn-letter-clear'),
+  btnLetterSubmit: document.getElementById('btn-letter-submit'),
+  wordsHistoryWrapper: document.getElementById('words-history-wrapper'),
+  wordsHistoryList: document.getElementById('words-history-list'),
+
+  targetCircle: document.getElementById('target-circle'),
+  timerProgress: document.getElementById('timer-progress'),
+  circleActive: document.getElementById('circle-active'),
+  circlePaused: document.getElementById('circle-paused'),
+  targetDisplay: document.getElementById('target-display'),
+  timerSub: document.getElementById('timer-sub'),
+  pausedTime: document.getElementById('paused-time'),
+
+  bestStatus: document.getElementById('best-status'),
+  bestValue: document.getElementById('best-value'),
+  bestDelta: document.getElementById('best-delta'),
+
+  playArea: document.getElementById('play-area'),
+  exprBar: document.getElementById('expression-bar'),
+  slotA: document.getElementById('slot-a'),
+  slotOp: document.getElementById('slot-op'),
+  slotB: document.getElementById('slot-b'),
+  kbdBuffer: document.getElementById('kbd-buffer'),
+  exprFeedback: document.getElementById('expr-feedback'),
+
+  baseTiles: document.getElementById('base-tiles'),
+  derivedSection: document.getElementById('derived-section'),
+  derivedTiles: document.getElementById('derived-tiles'),
+  opBtns: Array.from(document.querySelectorAll('.op-btn')),
+  btnUndo: document.getElementById('btn-undo'),
+  btnReset: document.getElementById('btn-reset'),
+
+  historyWrapper: document.getElementById('history-wrapper'),
+  historyList: document.getElementById('history-list'),
+
+  bottomActions: document.getElementById('bottom-actions'),
+  btnSolve: document.getElementById('btn-solve'),
+  btnLettersReset: document.getElementById('btn-letters-reset'),
+  btnPrimaryRound: document.getElementById('btn-primary-round'),
+
+  toast: document.getElementById('toast'),
+  updateBanner: document.getElementById('update-banner'),
+  updateBannerText: document.getElementById('update-banner-text'),
+  btnVersionReload: document.getElementById('btn-version-reload'),
+  btnSettingsReload: document.getElementById('btn-settings-reload'),
+  settingsDialog: document.getElementById('settings-dialog'),
+  themeBtns: Array.from(document.querySelectorAll('[data-theme-choice]')),
+  settingTimer: document.getElementById('setting-timer'),
+  settingAccents: document.getElementById('setting-accents'),
+  soundPills: Array.from(document.querySelectorAll('#setting-sound-profiles .sound-pill')),
+  largePills: Array.from(document.querySelectorAll('#setting-large-pills .large-pill')),
+  vowelPills: Array.from(document.querySelectorAll('#setting-vowel-pills .large-pill')),
+
+  solverDialog: document.getElementById('solver-dialog'),
+  solverSummary: document.getElementById('solver-summary'),
+  solverSteps: document.getElementById('solver-steps'),
+  solverMeta: document.getElementById('solver-meta'),
+  helpDialog: document.getElementById('help-dialog'),
+};
+
+/* ==========================================================================
+   Safari-proof Audio Engine (In-memory PCM WAV + HTMLAudioElement)
+   ========================================================================== */
+
+const SAMPLE_RATE = 22050;
+const wavCache = new Map();
+
+function encodeWavBlobUrl(samples) {
+  const numSamples = samples.length;
+  const buffer = new ArrayBuffer(44 + numSamples * 2);
+  const view = new DataView(buffer);
+
+  const writeStr = (offset, str) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+  };
+
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + numSamples * 2, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true); // PCM chunk size
+  view.setUint16(20, 1, true); // PCM format
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, SAMPLE_RATE, true);
+  view.setUint32(28, SAMPLE_RATE * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, numSamples * 2, true);
+
+  let offset = 44;
+  for (let i = 0; i < numSamples; i++) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+    offset += 2;
+  }
+
+  return URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
+}
+
+function synthTone({ duration, freqStart, freqEnd = freqStart, wave = 'sine', volume = 0.35, attack = 0.005 }) {
+  const count = Math.floor(SAMPLE_RATE * duration);
+  const out = new Float32Array(count);
+  let phase = 0;
+
+  for (let i = 0; i < count; i++) {
+    const t = i / SAMPLE_RATE;
+    const progress = i / count;
+    const freq = freqStart * Math.pow(freqEnd / freqStart, progress);
+    phase += (2 * Math.PI * freq) / SAMPLE_RATE;
+
+    let sample = 0;
+    if (wave === 'square') {
+      sample = Math.sin(phase) >= 0 ? 1 : -1;
+    } else if (wave === 'triangle') {
+      sample = (2 / Math.PI) * Math.asin(Math.sin(phase));
+    } else {
+      sample = Math.sin(phase);
+    }
+
+    const envIn = Math.min(1, t / Math.max(0.001, attack));
+    const envOut = Math.pow(1 - progress, 2.2);
+    out[i] = sample * envIn * envOut * volume;
+  }
+  return out;
+}
+
+function mixSegments(totalDuration, segments) {
+  const total = Math.floor(SAMPLE_RATE * totalDuration);
+  const out = new Float32Array(total);
+  for (const seg of segments) {
+    const startIdx = Math.floor((seg.delay || 0) * SAMPLE_RATE);
+    const data = synthTone(seg);
+    for (let i = 0; i < data.length && startIdx + i < total; i++) {
+      out[startIdx + i] += data[i];
+    }
+  }
+  return out;
+}
+
+function getSoundUrl(key, builder) {
+  if (!wavCache.has(key)) {
+    wavCache.set(key, encodeWavBlobUrl(builder()));
+  }
+  return wavCache.get(key);
+}
+
+function playWav(key, builder, force = false) {
+  if (!state.soundEnabled && !force) return;
+  try {
+    const url = getSoundUrl(key, builder);
+    const audio = new Audio(url);
+    audio.volume = 0.85;
+    const promise = audio.play();
+    if (promise && typeof promise.catch === 'function') {
+      promise.catch(() => {});
+    }
+  } catch {
+    // Ignore if audio playback is restricted
+  }
+}
+
+function ensureAudio() {
+  // No-op hook kept for callers; HTMLAudioElement unlocks automatically on click/keydown
+}
+
+function playTick(secondsLeft, profileOverride = null, force = false) {
+  const profile = profileOverride || state.soundProfile;
+  const isTic = secondsLeft % 2 === 0;
+  const isFinalThree = secondsLeft <= 3;
+  const key = `tick:${profile}:${isTic ? 1 : 0}:${isFinalThree ? 1 : 0}`;
+
+  playWav(
+    key,
+    () => {
+      if (profile === 'clock') {
+        return synthTone({
+          duration: 0.04,
+          freqStart: isTic ? 1900 : 1350,
+          freqEnd: isTic ? 900 : 650,
+          wave: 'triangle',
+          volume: isFinalThree ? 0.55 : 0.42,
+          attack: 0.002,
+        });
+      }
+      if (profile === 'minimal') {
+        const f = isTic ? 740 : 620;
+        return synthTone({
+          duration: 0.085,
+          freqStart: isFinalThree ? f * 1.15 : f,
+          wave: 'sine',
+          volume: isFinalThree ? 0.4 : 0.28,
+          attack: 0.006,
+        });
+      }
+      if (profile === 'arcade') {
+        return synthTone({
+          duration: 0.075,
+          freqStart: isFinalThree ? 1046.5 : isTic ? 880 : 659.25,
+          wave: 'square',
+          volume: 0.22,
+          attack: 0.003,
+        });
+      }
+      // Default: 'bomb'
+      const base = isTic ? 1180 : 880;
+      const segs = [
+        {
+          delay: 0,
+          duration: 0.065,
+          freqStart: isFinalThree ? base * 1.18 : base,
+          freqEnd: 260,
+          wave: isFinalThree ? 'triangle' : 'sine',
+          volume: isFinalThree ? 0.52 : 0.38,
+          attack: 0.004,
+        },
+      ];
+      if (isFinalThree) {
+        segs.push({
+          delay: 0.13,
+          duration: 0.06,
+          freqStart: 1480,
+          freqEnd: 420,
+          wave: 'sine',
+          volume: 0.34,
+          attack: 0.004,
+        });
+      }
+      return mixSegments(isFinalThree ? 0.21 : 0.075, segs);
+    },
+    force
+  );
+}
+
+let previewTimeouts = [];
+
+function stopSoundPreview() {
+  for (const id of previewTimeouts) clearTimeout(id);
+  previewTimeouts = [];
+}
+
+function previewSoundProfile(profile) {
+  stopSoundPreview();
+  const sequence = [5, 4, 3, 2, 1, 0];
+  sequence.forEach((sec, idx) => {
+    const id = setTimeout(() => {
+      if (sec > 0) {
+        playTick(sec, profile, true);
+      } else {
+        playTimeUp(true);
+      }
+    }, idx * 1000);
+    previewTimeouts.push(id);
+  });
+}
+
+function playCountdownBeep(step) {
+  playWav(`cd:${step === 0 ? 0 : 1}`, () =>
+    synthTone({
+      duration: step === 0 ? 0.24 : 0.13,
+      freqStart: step === 0 ? 987.77 : 587.33,
+      wave: 'sine',
+      volume: step === 0 ? 0.42 : 0.32,
+      attack: 0.006,
+    })
+  );
+}
+
+function playTimeUp(force = false) {
+  playWav(
+    'timeup',
+    () =>
+      synthTone({
+        duration: 0.42,
+        freqStart: 440,
+        freqEnd: 190,
+        wave: 'triangle',
+        volume: 0.46,
+        attack: 0.008,
+      }),
+    force
+  );
+}
+
+function playExactChime() {
+  playWav('exact', () =>
+    mixSegments(0.48, [
+      { delay: 0, duration: 0.26, freqStart: 523.25, wave: 'sine', volume: 0.32 },
+      { delay: 0.075, duration: 0.28, freqStart: 659.25, wave: 'sine', volume: 0.32 },
+      { delay: 0.15, duration: 0.32, freqStart: 783.99, wave: 'sine', volume: 0.34 },
+    ])
+  );
+}
+
+function syncSoundUI() {
+  dom.btnSound.classList.toggle('is-muted', !state.soundEnabled);
+  dom.btnSound.setAttribute('aria-pressed', String(state.soundEnabled));
+  dom.btnSound.setAttribute('aria-label', state.soundEnabled ? 'Silenciar sonido' : 'Activar sonido');
+  dom.btnSound.title = state.soundEnabled ? 'Sonido activado' : 'Sonido silenciado';
+}
+
+function toggleSound() {
+  state.soundEnabled = !state.soundEnabled;
+  localStorage.setItem('calc-cifras-sound', String(state.soundEnabled));
+  syncSoundUI();
+  if (state.soundEnabled) {
+    playTick(10);
+  }
+}
+
+/* ==========================================================================
+   Settings & Persistence
+   ========================================================================== */
+
+function loadPreferences() {
+  const savedTheme = localStorage.getItem('calc-cifras-theme');
+  applyTheme(savedTheme || 'dark', false);
+
+  const savedTimer = localStorage.getItem('calc-cifras-timer');
+  if (savedTimer !== null) {
+    state.timerEnabled = savedTimer === 'true';
+  }
+  dom.settingTimer.checked = state.timerEnabled;
+
+  const savedSound = localStorage.getItem('calc-cifras-sound');
+  if (savedSound !== null) {
+    state.soundEnabled = savedSound === 'true';
+  }
+  syncSoundUI();
+
+  const savedProfile = localStorage.getItem('calc-cifras-sound-profile');
+  if (savedProfile && ['bomb', 'clock', 'minimal', 'arcade'].includes(savedProfile)) {
+    state.soundProfile = savedProfile;
+  }
+
+  const savedLarge = localStorage.getItem('calc-cifras-large');
+  if (savedLarge && ['auto', '0', '1', '2', '3', '4'].includes(savedLarge)) {
+    state.largeCount = savedLarge;
+  }
+
+  const savedVowels = localStorage.getItem('calc-cifras-vowels');
+  if (savedVowels && ['auto', '3', '4', '5', '6'].includes(savedVowels)) {
+    state.vowelCount = savedVowels;
+  }
+
+  const savedAccents = localStorage.getItem('calc-cifras-accents');
+  if (savedAccents !== null) {
+    state.requireAccents = savedAccents === 'true';
+  }
+  document.documentElement.dataset.discipline = state.discipline;
+  syncSettingsUI();
+}
+
+function applyTheme(theme, persist = true) {
+  document.documentElement.dataset.theme = theme;
+  if (persist) localStorage.setItem('calc-cifras-theme', theme);
+  for (const btn of dom.themeBtns) {
+    const active = btn.dataset.themeChoice === theme;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  }
+}
+
+function syncSettingsUI() {
+  dom.settingTimer.checked = state.timerEnabled;
+  dom.settingAccents.checked = state.requireAccents;
+  for (const pill of dom.soundPills) {
+    const active = pill.dataset.soundProfile === state.soundProfile;
+    pill.classList.toggle('is-active', active);
+    pill.setAttribute('aria-pressed', String(active));
+  }
+  for (const pill of dom.largePills) {
+    const active = pill.dataset.large === state.largeCount;
+    pill.classList.toggle('is-active', active);
+    pill.setAttribute('aria-pressed', String(active));
+  }
+  for (const pill of dom.vowelPills) {
+    const active = pill.dataset.vowels === state.vowelCount;
+    pill.classList.toggle('is-active', active);
+    pill.setAttribute('aria-pressed', String(active));
+  }
+}
+
+/* ==========================================================================
+   Official Deck Draw & Round Setup
+   ========================================================================== */
+
+function shuffle(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function drawSixTiles() {
+  if (state.largeCount === 'auto') {
+    // Sorteo oficial puro: 6 fichas al azar de las 24 del bombo
+    return shuffle(FULL_DECK).slice(0, 6).sort((a, b) => b - a);
+  }
+  const largeQty = Math.max(0, Math.min(4, Number(state.largeCount)));
+  const smallQty = 6 - largeQty;
+  const pickedLarge = shuffle(LARGE_DECK).slice(0, largeQty);
+  const pickedSmall = shuffle(SMALL_DECK).slice(0, smallQty);
+  return [...pickedLarge, ...pickedSmall].sort((a, b) => b - a);
+}
+
+function generateTarget() {
+  return Math.floor(Math.random() * 899) + 101; // 101..999
+}
+
+function prepareWelcomeBoard() {
+  // Muestra un tablero de ejemplo desenfocado sin arrancar el reloj
+  const sampleNums = [75, 50, 25, 8, 4, 2];
+  loadBoard(489, sampleNums, { phase: 'welcome', startTimer: false });
+}
+
+function cancelCountdown() {
+  clearTimeout(state.countdownTimer);
+  state.countdownTimer = null;
+}
+
+/* ==========================================================================
+   Paper-light Confetti Cannon & Centered Exact Celebration
+   ========================================================================== */
+
+let confettiAnimId = null;
+let exactCelebrationTimeout = null;
+
+function showExactCelebration(target, usedSec) {
+  clearTimeout(exactCelebrationTimeout);
+  const timePart = state.timerEnabled ? ` · en ${usedSec}s` : '';
+  dom.exactCelebrationSub.textContent = `${target}${timePart}`;
+  showElement(dom.exactCelebration);
+  exactCelebrationTimeout = setTimeout(() => {
+    hideElement(dom.exactCelebration);
+  }, 3800);
+}
+
+function hideExactCelebration() {
+  clearTimeout(exactCelebrationTimeout);
+  hideElement(dom.exactCelebration);
+}
+
+function launchConfetti() {
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  const canvas = dom.confettiCanvas;
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const colors = ['#4a90d9', '#b994ff', '#52d18a', '#eb5e28', '#fffcf2', '#f2c94c'];
+  const particles = [];
+  const originX = w / 2;
+  const originY = h / 2;
+
+  for (let i = 0; i < 110; i++) {
+    // Upward burst originating right behind the centered celebration card
+    const spread = (Math.random() - 0.5) * 2.1;
+    const angle = -Math.PI / 2 + spread;
+    const speed = 9 + Math.random() * 14;
+    particles.push({
+      x: originX + (Math.random() - 0.5) * 40,
+      y: originY + (Math.random() - 0.5) * 24,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 3,
+      w: 7 + Math.random() * 6,
+      h: 4 + Math.random() * 4,
+      color: colors[i % colors.length],
+      rotation: Math.random() * Math.PI * 2,
+      vr: (Math.random() - 0.5) * 0.14,
+      tilt: Math.random() * Math.PI * 2,
+      tiltSpeed: 0.08 + Math.random() * 0.12,
+      sway: Math.random() * Math.PI * 2,
+      swaySpeed: 0.04 + Math.random() * 0.05,
+      swayAmp: 0.85 + Math.random() * 1.4,
+      terminalVy: 1.5 + Math.random() * 1.3,
+      life: 0,
+      alpha: 1,
+    });
+  }
+
+  if (confettiAnimId) cancelAnimationFrame(confettiAnimId);
+
+  const step = () => {
+    ctx.clearRect(0, 0, w, h);
+    let alive = 0;
+
+    for (const p of particles) {
+      p.life++;
+      // Strong air drag slows the cannon burst quickly into gentle paper flutter
+      p.vx *= 0.945;
+      if (p.vy < 0) {
+        p.vy = p.vy * 0.94 + 0.12;
+      } else {
+        p.vy = Math.min(p.vy + 0.065, p.terminalVy);
+      }
+
+      p.sway += p.swaySpeed;
+      p.tilt += p.tiltSpeed;
+      p.rotation += p.vr;
+
+      // Gentle horizontal leaf-like flutter once falling
+      const flutter = p.vy > 0 ? Math.sin(p.sway) * p.swayAmp : 0;
+      p.x += p.vx + flutter;
+      p.y += p.vy;
+
+      if (p.life > 150 || (p.y > h * 0.78 && p.vy > 0)) {
+        p.alpha = Math.max(0, p.alpha - 0.016);
+      }
+
+      if (p.alpha > 0.02 && p.y < h + 30) {
+        alive++;
+        ctx.save();
+        ctx.globalAlpha = p.alpha;
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rotation);
+        const scaleY = Math.cos(p.tilt);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.w / 2, (-p.h * scaleY) / 2, p.w, p.h * scaleY);
+        ctx.restore();
+      }
+    }
+
+    if (alive > 0) {
+      confettiAnimId = requestAnimationFrame(step);
+    } else {
+      ctx.clearRect(0, 0, w, h);
+      confettiAnimId = null;
+    }
+  };
+
+  confettiAnimId = requestAnimationFrame(step);
+}
+
+function startReadyCountdown() {
+  if (state.phase === 'countdown') return;
+  hideExactCelebration();
+  cancelCountdown();
+  stopTimer();
+  ensureAudio();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  state.phase = 'countdown';
+  syncPhaseUI();
+
+  let remaining = 3;
+  const tickStep = () => {
+    if (state.phase !== 'countdown') return;
+    if (remaining > 0) {
+      dom.countdownNum.textContent = String(remaining);
+      dom.countdownNum.classList.remove('is-tick');
+      void dom.countdownNum.offsetWidth;
+      dom.countdownNum.classList.add('is-tick');
+      playCountdownBeep(remaining);
+      remaining--;
+      state.countdownTimer = setTimeout(tickStep, 850);
+    } else {
+      playCountdownBeep(0);
+      if (state.discipline === 'letters') {
+        startSoloLettersRound();
+      } else {
+        startSoloRound();
+      }
+    }
+  };
+  tickStep();
+}
+
+function prepareWelcomeLettersBoard() {
+  const sampleLetters = ['A', 'E', 'R', 'T', 'S', 'O', 'N', 'I', 'C', 'L'];
+  loadLettersBoard(sampleLetters, { phase: 'welcome', startTimer: false });
+}
+
+function startSoloLettersRound() {
+  cancelCountdown();
+  ensureLettersDictionary();
+  const letters = drawTenLetters(state.vowelCount);
+  loadLettersBoard(letters, { phase: 'playing', startTimer: state.timerEnabled });
+}
+
+function ensureLettersDictionary() {
+  if (isDictionaryLoaded()) return;
+  loadDictionary(`/words-es.txt?v=${APP_VERSION}`).catch(() => {
+    showToast('No se pudo cargar el diccionario');
+  });
+}
+
+function loadLettersBoard(letters, { phase = 'playing', startTimer = true } = {}) {
+  clearWordFeedback();
+  state.phase = phase;
+  state.letterTiles = letters.map((ch, idx) => ({
+    id: idx + 1,
+    char: ch.toUpperCase(),
+    used: false,
+  }));
+  state.wordSlots = [];
+  state.foundWords = [];
+  state.accentArmed = false;
+  state.exactReached = false;
+
+  renderLetterTiles();
+  renderWordSlots();
+  dom.wordsHistoryList.innerHTML = '';
+  dom.wordsHistoryWrapper.classList.remove('is-open');
+
+  resetTimer(startTimer);
+  syncPhaseUI();
+  syncLettersUI();
+}
+
+function renderLetterTiles() {
+  dom.letterTiles.innerHTML = '';
+  for (const tile of state.letterTiles) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'tile-btn letter-tile';
+    btn.dataset.letterId = String(tile.id);
+    btn.textContent = tile.char;
+    btn.setAttribute('aria-label', `Letra ${tile.char}`);
+    btn.addEventListener('click', () => handleLetterTileClick(tile.id));
+    dom.letterTiles.appendChild(btn);
+  }
+}
+
+function handleLetterTileClick(tileId, forcedChar = null) {
+  if (state.phase !== 'playing' || state.discipline !== 'letters') return;
+  clearWordFeedback();
+
+  const tile = state.letterTiles.find((t) => t.id === tileId);
+  if (!tile || tile.used) return;
+
+  tile.used = true;
+  let charToAdd = forcedChar ? forcedChar.toUpperCase() : tile.char;
+
+  if (!forcedChar && state.accentArmed) {
+    if (isAccentableVowel(charToAdd)) {
+      charToAdd = toggleVowelAccent(charToAdd);
+    }
+    state.accentArmed = false;
+  }
+
+  state.wordSlots.push({ tileId: tile.id, char: charToAdd });
+  renderWordSlots();
+  syncLettersUI();
+}
+
+function handleWordSlotClick(slotIndex) {
+  if (state.phase !== 'playing' || state.discipline !== 'letters') return;
+  const slot = state.wordSlots[slotIndex];
+  if (!slot) return;
+  clearWordFeedback();
+
+  if (isAccentableVowel(slot.char)) {
+    slot.char = toggleVowelAccent(slot.char);
+    renderWordSlots();
+    syncLettersUI();
+  } else if (slotIndex === state.wordSlots.length - 1) {
+    removeLastLetter();
+  }
+}
+
+function handleAccentButton() {
+  if (state.phase !== 'playing' || state.discipline !== 'letters') return;
+  clearWordFeedback();
+
+  const last = state.wordSlots[state.wordSlots.length - 1];
+  if (last && isAccentableVowel(last.char) && !state.accentArmed) {
+    last.char = toggleVowelAccent(last.char);
+    renderWordSlots();
+    syncLettersUI();
+    return;
+  }
+
+  state.accentArmed = !state.accentArmed;
+  syncLettersUI();
+}
+
+function removeLastLetter() {
+  if (state.phase !== 'playing' || state.discipline !== 'letters') return;
+  clearWordFeedback();
+  state.accentArmed = false;
+  if (state.wordSlots.length === 0) return;
+
+  const popped = state.wordSlots.pop();
+  const tile = state.letterTiles.find((t) => t.id === popped.tileId);
+  if (tile) tile.used = false;
+  renderWordSlots();
+  syncLettersUI();
+}
+
+function clearCurrentWord() {
+  if (state.phase !== 'playing' || state.discipline !== 'letters') return;
+  clearWordFeedback();
+  state.accentArmed = false;
+  for (const slot of state.wordSlots) {
+    const tile = state.letterTiles.find((t) => t.id === slot.tileId);
+    if (tile) tile.used = false;
+  }
+  state.wordSlots = [];
+  renderWordSlots();
+  syncLettersUI();
+}
+
+function resetLettersRound() {
+  if (state.phase !== 'playing' || state.discipline !== 'letters') return;
+  clearWordFeedback();
+  state.accentArmed = false;
+  for (const tile of state.letterTiles) {
+    tile.used = false;
+  }
+  state.wordSlots = [];
+  state.foundWords = [];
+  renderWordSlots();
+  renderFoundWords();
+  if (state.timerEnabled) {
+    resetTimer(true);
+  }
+  syncLettersUI();
+}
+
+function renderWordSlots() {
+  dom.wordSlots.innerHTML = '';
+  if (state.wordSlots.length === 0) {
+    const ph = document.createElement('span');
+    ph.className = 'word-placeholder';
+    ph.textContent = '—';
+    dom.wordSlots.appendChild(ph);
+    return;
+  }
+
+  state.wordSlots.forEach((slot, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'word-char-btn';
+    const vowel = isAccentableVowel(slot.char);
+    if (vowel) btn.classList.add('is-vowel');
+    if (/[ÁÉÍÓÚÜ]/.test(slot.char)) btn.classList.add('has-accent');
+    btn.textContent = slot.char;
+    btn.title = vowel ? 'Toca para poner o quitar tilde' : 'Letra';
+    btn.addEventListener('click', () => handleWordSlotClick(idx));
+    dom.wordSlots.appendChild(btn);
+  });
+}
+
+function showWordFeedback(msg, isOk = false) {
+  dom.wordFeedback.textContent = msg;
+  dom.wordFeedback.classList.toggle('is-ok', isOk);
+  dom.wordBar.classList.remove('is-error', 'is-valid');
+  void dom.wordBar.offsetWidth;
+  dom.wordBar.classList.add(isOk ? 'is-valid' : 'is-error');
+  clearTimeout(state.wordFeedbackTimeout);
+  state.wordFeedbackTimeout = setTimeout(clearWordFeedback, 2400);
+}
+
+function clearWordFeedback() {
+  dom.wordFeedback.textContent = '';
+  dom.wordFeedback.classList.remove('is-ok');
+  dom.wordBar.classList.remove('is-error', 'is-valid');
+}
+
+async function submitCurrentWord() {
+  if (state.phase !== 'playing' || state.discipline !== 'letters') return;
+  if (state.wordSlots.length < 2) return;
+
+  if (!isDictionaryLoaded()) {
+    showWordFeedback('Cargando diccionario…');
+    try {
+      await loadDictionary(`/words-es.txt?v=${APP_VERSION}`);
+    } catch {
+      showWordFeedback('Error al cargar el diccionario');
+      return;
+    }
+  }
+
+  const rawWord = state.wordSlots.map((s) => s.char).join('');
+  const check = validateWord(rawWord, { requireAccents: state.requireAccents });
+
+  if (!check.valid) {
+    if (check.reason === 'accent') {
+      showWordFeedback('Revisa la tilde (toca la vocal o ´)');
+    } else if (check.reason === 'short') {
+      showWordFeedback('Escribe al menos 2 letras');
+    } else {
+      showWordFeedback(`«${rawWord}» no está en el diccionario`);
+    }
+    return;
+  }
+
+  const canonical = check.canonical;
+  const alreadyFound = state.foundWords.some((w) => w.word === canonical);
+  if (alreadyFound) {
+    showWordFeedback(`Ya encontraste «${canonical}»`);
+    return;
+  }
+
+  const prevBest = state.foundWords.reduce((m, w) => Math.max(m, w.length), 0);
+  state.foundWords.unshift({ word: canonical, length: canonical.length });
+  renderFoundWords();
+
+  const isNewBest = canonical.length > prevBest;
+  if (isNewBest) playExactChime();
+
+  const note = canonical.length < 5 ? ' (en el programa puntúa desde 5)' : '';
+  showWordFeedback(`¡Válida! ${canonical.toUpperCase()} · ${canonical.length} letras${note}`, true);
+
+  // Clear current word so user can keep trying longer words
+  for (const slot of state.wordSlots) {
+    const tile = state.letterTiles.find((t) => t.id === slot.tileId);
+    if (tile) tile.used = false;
+  }
+  state.wordSlots = [];
+  state.accentArmed = false;
+  renderWordSlots();
+  syncLettersUI();
+}
+
+function renderFoundWords() {
+  dom.wordsHistoryList.innerHTML = '';
+  const bestLen = state.foundWords.reduce((m, w) => Math.max(m, w.length), 0);
+  for (const item of state.foundWords) {
+    const li = document.createElement('li');
+    li.className = 'word-chip';
+    if (item.length === bestLen) li.classList.add('is-best');
+    li.innerHTML = `
+      <span>${item.word.toUpperCase()}</span>
+      <span class="word-chip-len">${item.length}</span>
+      <a class="rae-link" href="https://dle.rae.es/${encodeURIComponent(item.word)}" target="_blank" rel="noopener noreferrer" title="Ver en la RAE">RAE ↗</a>
+    `;
+    dom.wordsHistoryList.appendChild(li);
+  }
+  dom.wordsHistoryWrapper.classList.toggle('is-open', state.foundWords.length > 0);
+}
+
+function syncLettersUI() {
+  const btns = dom.letterTiles.querySelectorAll('.letter-tile[data-letter-id]');
+  for (const btn of btns) {
+    const id = Number(btn.dataset.letterId);
+    const tile = state.letterTiles.find((t) => t.id === id);
+    if (!tile) continue;
+    btn.classList.toggle('is-used', tile.used);
+    btn.disabled = tile.used;
+  }
+
+  dom.btnLetterAccent.classList.toggle('is-armed', state.accentArmed);
+  dom.btnLetterAccent.setAttribute('aria-pressed', String(state.accentArmed));
+  dom.btnLetterBackspace.disabled = state.wordSlots.length === 0;
+  dom.btnLetterClear.disabled = state.wordSlots.length === 0;
+  dom.btnLetterSubmit.disabled = state.wordSlots.length < 2;
+
+  updateBestStatus();
+  updateTimerVisual();
+}
+
+function startSoloRound() {
+  cancelCountdown();
+  const numbers = drawSixTiles();
+  const target = generateTarget();
+  loadBoard(target, numbers, { phase: 'playing', startTimer: state.timerEnabled });
+}
+
+function loadBoard(target, numbers, { phase = 'playing', startTimer = true } = {}) {
+  clearKbdBuffer();
+  clearFeedback();
+
+  state.target = target;
+  state.phase = phase;
+  state.nextTileId = 1;
+  state.nextStepId = 1;
+  state.steps = [];
+  state.selectedA = null;
+  state.selectedOp = null;
+  state.exactReached = false;
+  state.tiles = numbers.map((val) => ({
+    id: state.nextTileId++,
+    value: val,
+    isDerived: false,
+    used: false,
+    stepId: null,
+  }));
+
+  dom.targetDisplay.textContent = String(target);
+  if (phase === 'playing') {
+    dom.targetDisplay.classList.remove('is-pop');
+    void dom.targetDisplay.offsetWidth;
+    dom.targetDisplay.classList.add('is-pop');
+  }
+
+  // Render 6 base tiles (3x2)
+  dom.baseTiles.innerHTML = '';
+  for (const tile of state.tiles) {
+    dom.baseTiles.appendChild(createTileButton(tile));
+  }
+
+  // Clear derived & history
+  dom.derivedTiles.innerHTML = '';
+  dom.derivedSection.classList.remove('has-items');
+  dom.historyList.innerHTML = '';
+  dom.historyWrapper.classList.remove('is-open');
+
+  resetTimer(startTimer);
+  syncPhaseUI();
+  syncUI();
+}
+
+function createTileButton(tile) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = tile.isDerived ? 'tile-btn is-derived' : 'tile-btn';
+  btn.dataset.tileId = String(tile.id);
+  btn.textContent = String(tile.value);
+  btn.setAttribute('aria-label', `Ficha ${tile.value}`);
+  btn.addEventListener('click', () => handleTileClick(tile.id));
+  return btn;
+}
+
+/* ==========================================================================
+   Phase & Circle Visual State (Welcome / Playing / Paused / Live Setup)
+   ========================================================================== */
+
+function syncPhaseUI() {
+  const isLetters = state.discipline === 'letters';
+  const isWelcome = state.phase === 'welcome';
+  const isCountdown = state.phase === 'countdown';
+  const isOverlay = isWelcome || isCountdown;
+  const isPausedSolo = state.phase === 'paused' && state.mode === 'solo';
+  const isLiveSetup = state.phase === 'live-setup';
+
+  // Switch active board & histories cleanly
+  dom.numbersBoard.hidden = isLetters;
+  dom.lettersBoard.hidden = !isLetters;
+  if (isLetters) {
+    dom.historyWrapper.classList.remove('is-open');
+    dom.wordsHistoryWrapper.classList.toggle('is-open', state.foundWords.length > 0);
+  } else {
+    dom.wordsHistoryWrapper.classList.remove('is-open');
+    dom.historyWrapper.classList.toggle('is-open', state.steps.length > 0);
+  }
+
+  // Update welcome copy by discipline
+  dom.welcomeText.textContent = isLetters
+    ? 'Forma la palabra más larga posible con 10 letras en 30 segundos. ¡Las tildes cuentan!'
+    : 'Combina 6 números con +, −, × y ÷ para alcanzar la cifra exacta antes de que acabe el tiempo.';
+
+  // Centered welcome / countdown overlay
+  if (isOverlay) {
+    showElement(dom.welcomeOverlay);
+    if (isCountdown) {
+      hideElement(dom.welcomeCard);
+      showElement(dom.countdownCard);
+    } else {
+      showElement(dom.welcomeCard);
+      hideElement(dom.countdownCard);
+    }
+  } else {
+    hideElement(dom.welcomeOverlay);
+    hideElement(dom.countdownCard);
+  }
+
+  // Collapse entire game stage (circle + board) cleanly while configuring Live mode
+  dom.gameStage.classList.toggle('is-hidden-stage', isLiveSetup);
+  dom.gameStage.toggleAttribute('inert', isLiveSetup);
+
+  // Blur hero circle during welcome or countdown overlay
+  dom.heroStage.classList.toggle('is-blurred', isOverlay);
+  dom.heroStage.toggleAttribute('inert', isOverlay);
+
+  // Blur board on welcome, countdown, or solo pause + lock background scroll
+  const shouldBlur = isOverlay || isPausedSolo;
+  dom.playArea.classList.toggle('is-blurred', shouldBlur);
+  dom.playArea.toggleAttribute('inert', shouldBlur);
+  document.body.classList.toggle('is-scroll-locked', shouldBlur);
+
+  // Circle inner views
+  if (isPausedSolo) {
+    hideElement(dom.circleActive);
+    showElement(dom.circlePaused);
+    dom.pausedTime.textContent = state.timerEnabled ? `Pausa · ${state.timeLeft}s` : 'En pausa';
+    dom.targetCircle.setAttribute('aria-label', 'Reanudar partida');
+  } else {
+    hideElement(dom.circlePaused);
+    showElement(dom.circleActive);
+    dom.targetCircle.setAttribute(
+      'aria-label',
+      state.timerRunning ? 'Pausar partida' : 'Reanudar partida'
+    );
+  }
+
+  // Bottom actions bar: show Reiniciar between Solución and Nueva in Letters
+  dom.btnLettersReset.hidden = !isLetters;
+  dom.bottomActions.classList.toggle('is-triple', isLetters);
+
+  // Bottom right button label
+  if (state.mode === 'live') {
+    dom.btnPrimaryRound.textContent = 'Editar';
+    dom.btnPrimaryRound.title = isLetters ? 'Editar letras del programa' : 'Editar cifras del programa';
+  } else {
+    dom.btnPrimaryRound.textContent = 'Nueva';
+    dom.btnPrimaryRound.title = isLetters ? 'Nuevas letras (N)' : 'Nueva cifra (N)';
+  }
+
+  updateTimerVisual();
+}
+
+function handleCircleClick() {
+  if (state.phase === 'welcome') {
+    startSoloRound();
+    return;
+  }
+
+  if (state.phase === 'live-setup') {
+    dom.liveTileInputs[0].focus();
+    return;
+  }
+
+  if (state.exactReached) return;
+
+  if (state.phase === 'paused') {
+    state.phase = 'playing';
+    if (state.timerEnabled && state.timeLeft > 0) {
+      startTimer();
+    }
+    syncPhaseUI();
+    return;
+  }
+
+  // Currently playing -> pause (or restart timer if finished)
+  if (state.timerEnabled && state.timeLeft === 0) {
+    resetTimer(true);
+    return;
+  }
+
+  stopTimer();
+  state.phase = 'paused';
+  syncPhaseUI();
+}
+
+/* ==========================================================================
+   Calculator Core Logic
+   ========================================================================== */
+
+function getTile(id) {
+  return state.tiles.find((t) => t.id === id) || null;
+}
+
+function handleTileClick(tileId) {
+  if (state.phase !== 'playing') return;
+  clearKbdBuffer();
+  clearFeedback();
+
+  const tile = getTile(tileId);
+  if (!tile || tile.used) return;
+
+  if (state.selectedA === tileId && !state.selectedOp) {
+    state.selectedA = null;
+    syncUI();
+    return;
+  }
+
+  if (state.selectedA === tileId && state.selectedOp) {
+    state.selectedOp = null;
+    syncUI();
+    return;
+  }
+
+  if (state.selectedA === null || state.selectedOp === null) {
+    state.selectedA = tileId;
+    syncUI();
+    return;
+  }
+
+  executeOperation(state.selectedA, state.selectedOp, tileId);
+}
+
+function handleOperatorClick(op) {
+  if (state.phase !== 'playing') return;
+  if (state.kbdBuffer) {
+    commitKbdBuffer();
+  }
+  clearFeedback();
+
+  if (state.selectedA === null) {
+    const latestDerived = [...state.tiles]
+      .reverse()
+      .find((t) => t.isDerived && !t.used);
+    if (latestDerived) {
+      state.selectedA = latestDerived.id;
+    } else {
+      showFeedback('Elige primero una ficha');
+      return;
+    }
+  }
+
+  state.selectedOp = state.selectedOp === op ? null : op;
+  syncUI();
+}
+
+function compute(a, op, b) {
+  switch (op) {
+    case '+':
+      return { ok: true, result: a + b };
+    case '−':
+      if (a - b <= 0) {
+        return { ok: false, reason: 'El resultado debe ser mayor que 0' };
+      }
+      return { ok: true, result: a - b };
+    case '×':
+      return { ok: true, result: a * b };
+    case '÷':
+      if (b === 0 || a % b !== 0) {
+        return { ok: false, reason: 'Solo divisiones exactas' };
+      }
+      return { ok: true, result: a / b };
+    default:
+      return { ok: false, reason: 'Operación no válida' };
+  }
+}
+
+function executeOperation(aId, op, bId) {
+  const tileA = getTile(aId);
+  const tileB = getTile(bId);
+  if (!tileA || !tileB || tileA.used || tileB.used || aId === bId) return;
+
+  const outcome = compute(tileA.value, op, tileB.value);
+  if (!outcome.ok) {
+    showFeedback(outcome.reason);
+    return;
+  }
+
+  tileA.used = true;
+  tileB.used = true;
+
+  const stepId = state.nextStepId++;
+  const resultTile = {
+    id: state.nextTileId++,
+    value: outcome.result,
+    isDerived: true,
+    used: false,
+    stepId,
+  };
+
+  state.tiles.push(resultTile);
+
+  const step = {
+    id: stepId,
+    aId,
+    bId,
+    aVal: tileA.value,
+    bVal: tileB.value,
+    op,
+    result: outcome.result,
+    resultTileId: resultTile.id,
+  };
+  state.steps.push(step);
+
+  const derivedBtn = createTileButton(resultTile);
+  if (outcome.result === state.target) {
+    derivedBtn.classList.add('is-exact-tile');
+  }
+  dom.derivedTiles.appendChild(derivedBtn);
+  dom.derivedSection.classList.add('has-items');
+
+  dom.historyList.appendChild(createHistoryItem(step, state.steps.length));
+  dom.historyWrapper.classList.add('is-open');
+
+  state.selectedA = null;
+  state.selectedOp = null;
+
+  if (outcome.result === state.target && !state.exactReached) {
+    state.exactReached = true;
+    stopTimer();
+    playExactChime();
+    launchConfetti();
+    const usedSec = getRoundSeconds() - state.timeLeft;
+    showExactCelebration(state.target, usedSec);
+  }
+
+  syncUI();
+  updateTimerVisual();
+}
+
+function createHistoryItem(step, index) {
+  const li = document.createElement('li');
+  li.className = 'history-item';
+  if (step.result === state.target) li.classList.add('is-exact-step');
+  li.dataset.stepId = String(step.id);
+
+  const expr = document.createElement('span');
+  expr.className = 'history-step-expr';
+  expr.innerHTML = `
+    <span class="history-index">${index}.</span>
+    <span>${step.aVal}</span>
+    <span class="history-op" data-op="${step.op}">${step.op}</span>
+    <span>${step.bVal}</span>
+    <span class="history-eq">=</span>
+    <span class="history-res">${step.result}</span>
+  `;
+
+  const undoBtn = document.createElement('button');
+  undoBtn.type = 'button';
+  undoBtn.className = 'history-undo-btn';
+  undoBtn.textContent = 'Deshacer';
+  undoBtn.setAttribute('aria-label', `Deshacer desde el paso ${index}`);
+  undoBtn.addEventListener('click', () => undoFromStep(step.id));
+
+  li.append(expr, undoBtn);
+  return li;
+}
+
+async function undoLast() {
+  if (state.phase !== 'playing') return;
+  clearKbdBuffer();
+  clearFeedback();
+
+  if (state.selectedOp !== null) {
+    state.selectedOp = null;
+    syncUI();
+    return;
+  }
+  if (state.selectedA !== null) {
+    state.selectedA = null;
+    syncUI();
+    return;
+  }
+
+  if (state.steps.length === 0) return;
+  const lastStep = state.steps[state.steps.length - 1];
+  await undoFromStep(lastStep.id);
+}
+
+async function undoFromStep(stepId) {
+  clearKbdBuffer();
+  clearFeedback();
+
+  const idx = state.steps.findIndex((s) => s.id === stepId);
+  if (idx === -1) return;
+
+  const removedSteps = state.steps.splice(idx);
+  const removedTileIds = new Set(removedSteps.map((s) => s.resultTileId));
+
+  for (let i = removedSteps.length - 1; i >= 0; i--) {
+    const st = removedSteps[i];
+    const tA = getTile(st.aId);
+    const tB = getTile(st.bId);
+    if (tA) tA.used = false;
+    if (tB) tB.used = false;
+  }
+
+  state.tiles = state.tiles.filter((t) => !removedTileIds.has(t.id));
+
+  if (removedTileIds.has(state.selectedA)) {
+    state.selectedA = null;
+    state.selectedOp = null;
+  }
+
+  const stillHasExact = state.tiles.some((t) => t.isDerived && t.value === state.target);
+  if (!stillHasExact && state.exactReached) {
+    state.exactReached = false;
+    updateTimerVisual();
+  }
+
+  syncUI();
+
+  const removals = [];
+  for (const st of removedSteps) {
+    const tileEl = dom.derivedTiles.querySelector(`[data-tile-id="${st.resultTileId}"]`);
+    const rowEl = dom.historyList.querySelector(`[data-step-id="${st.id}"]`);
+    if (tileEl) removals.push(removeAnimated(tileEl));
+    if (rowEl) removals.push(removeAnimated(rowEl));
+  }
+
+  await Promise.all(removals);
+
+  if (dom.derivedTiles.children.length === 0) {
+    dom.derivedSection.classList.remove('has-items');
+  }
+  if (state.steps.length === 0) {
+    dom.historyWrapper.classList.remove('is-open');
+  }
+}
+
+async function resetCalculations() {
+  if (state.phase !== 'playing') return;
+  const hadTimerProgress = state.timerEnabled && state.timeLeft < getRoundSeconds();
+  if (
+    state.steps.length === 0 &&
+    state.selectedA === null &&
+    state.selectedOp === null &&
+    !hadTimerProgress
+  ) {
+    return;
+  }
+
+  if (state.steps.length > 0) {
+    await undoFromStep(state.steps[0].id);
+  } else {
+    state.selectedA = null;
+    state.selectedOp = null;
+  }
+
+  // Reiniciar el temporizador automáticamente al reintentar
+  if (state.timerEnabled) {
+    resetTimer(true);
+  }
+  syncUI();
+}
+
+/* ==========================================================================
+   UI Synchronization
+   ========================================================================== */
+
+function syncUI() {
+  const allButtons = document.querySelectorAll('.tile-btn[data-tile-id]');
+  for (const btn of allButtons) {
+    const id = Number(btn.dataset.tileId);
+    const tile = getTile(id);
+    if (!tile) continue;
+    btn.classList.toggle('is-used', tile.used);
+    btn.classList.toggle('is-selected', state.selectedA === id);
+    btn.disabled = tile.used;
+    btn.setAttribute('aria-pressed', state.selectedA === id ? 'true' : 'false');
+  }
+
+  for (const btn of dom.opBtns) {
+    const active = btn.dataset.op === state.selectedOp;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+
+  const tileA = state.selectedA !== null ? getTile(state.selectedA) : null;
+  dom.slotA.textContent = tileA ? String(tileA.value) : '—';
+  dom.slotA.classList.toggle('is-empty', !tileA);
+  dom.slotA.classList.toggle('is-filled', Boolean(tileA));
+
+  dom.slotOp.textContent = state.selectedOp || '·';
+  dom.slotOp.classList.toggle('is-empty', !state.selectedOp);
+  dom.slotOp.classList.toggle('is-filled', Boolean(state.selectedOp));
+  if (state.selectedOp) {
+    dom.slotOp.dataset.op = state.selectedOp;
+  } else {
+    delete dom.slotOp.dataset.op;
+  }
+
+  dom.slotB.textContent = '—';
+  dom.slotB.classList.add('is-empty');
+  dom.slotB.classList.remove('is-filled');
+
+  const hasSelection = state.selectedA !== null || state.selectedOp !== null;
+  const hasTimerElapsed = state.timerEnabled && state.timeLeft < getRoundSeconds();
+  dom.btnUndo.disabled = !hasSelection && state.steps.length === 0;
+  dom.btnReset.disabled = !hasSelection && state.steps.length === 0 && !hasTimerElapsed;
+
+  updateBestStatus();
+}
+
+let lastBestKey = '';
+
+function setBestCapsule(valueText, deltaText, stateClass) {
+  const key = `${valueText}|${deltaText}`;
+  dom.bestValue.textContent = valueText;
+  dom.bestDelta.textContent = deltaText;
+  dom.bestStatus.className = `status-pill is-visible ${stateClass}`.trim();
+
+  if (key !== lastBestKey) {
+    lastBestKey = key;
+    dom.bestStatus.classList.remove('is-bump');
+    void dom.bestStatus.offsetWidth;
+    dom.bestStatus.classList.add('is-bump');
+  }
+}
+
+function updateBestStatus() {
+  if (state.phase === 'welcome' || state.phase === 'live-setup') {
+    dom.bestStatus.className = 'status-pill';
+    lastBestKey = '';
+    return;
+  }
+
+  if (state.discipline === 'letters') {
+    if (state.foundWords.length === 0) {
+      dom.bestStatus.className = 'status-pill';
+      lastBestKey = '';
+      return;
+    }
+    const best = state.foundWords.reduce(
+      (acc, cur) => (cur.length > acc.length ? cur : acc),
+      state.foundWords[0]
+    );
+    const cls = best.length >= 7 ? 'is-exact' : best.length >= 5 ? 'is-close' : '';
+    setBestCapsule(best.word.toUpperCase(), `${best.length}`, cls);
+    return;
+  }
+
+  const derived = state.tiles.filter((t) => t.isDerived);
+  if (derived.length === 0) {
+    dom.bestStatus.className = 'status-pill';
+    lastBestKey = '';
+    return;
+  }
+
+  let best = derived[0].value;
+  let bestDiff = Math.abs(best - state.target);
+  for (const t of derived) {
+    const d = Math.abs(t.value - state.target);
+    if (d < bestDiff) {
+      bestDiff = d;
+      best = t.value;
+    }
+  }
+
+  const signedDiff = best - state.target;
+  if (signedDiff === 0) {
+    setBestCapsule(String(best), '✓ Exacto', 'is-exact');
+  } else {
+    const signStr = signedDiff > 0 ? `+${signedDiff}` : `−${Math.abs(signedDiff)}`;
+    setBestCapsule(String(best), signStr, bestDiff <= 10 ? 'is-close' : '');
+  }
+}
+
+function showFeedback(msg) {
+  dom.exprFeedback.textContent = msg;
+  dom.exprBar.classList.remove('is-error');
+  void dom.exprBar.offsetWidth;
+  dom.exprBar.classList.add('is-error');
+  clearTimeout(state.feedbackTimeout);
+  state.feedbackTimeout = setTimeout(clearFeedback, 2200);
+}
+
+function clearFeedback() {
+  dom.exprFeedback.textContent = '';
+  dom.exprBar.classList.remove('is-error');
+}
+
+function showToast(msg, variant = 'default') {
+  clearTimeout(state.toastTimeout);
+  dom.toast.textContent = msg;
+  dom.toast.classList.toggle('is-success', variant === 'success');
+  showElement(dom.toast);
+  state.toastTimeout = setTimeout(() => hideElement(dom.toast), 2800);
+}
+
+/* ==========================================================================
+   Timer (Integrated into Target Circle Border)
+   ========================================================================== */
+
+function updateTimerVisual() {
+  const totalSec = getRoundSeconds();
+  dom.timerProgress.style.strokeDasharray = String(RING_CIRCUMFERENCE);
+  dom.targetCircle.classList.remove('is-welcome', 'is-paused', 'is-warning', 'is-urgent', 'is-exact');
+
+  if (state.discipline === 'letters') {
+    dom.targetDisplay.textContent = state.timerEnabled ? `${state.timeLeft}s` : '10';
+  }
+
+  if (state.phase === 'welcome') {
+    dom.targetCircle.classList.add('is-welcome');
+    dom.timerProgress.style.strokeDashoffset = '0';
+    return;
+  }
+
+  if (state.discipline === 'numbers' && state.exactReached) {
+    dom.targetCircle.classList.add('is-exact');
+    dom.timerSub.textContent = 'Exacto';
+    dom.timerProgress.style.strokeDashoffset = '0';
+    return;
+  }
+
+  if (!state.timerEnabled) {
+    dom.timerSub.textContent =
+      state.phase === 'paused' ? 'En pausa' : state.discipline === 'letters' ? 'letras' : '∞';
+    dom.timerProgress.style.strokeDashoffset = '0';
+    if (state.phase === 'paused') dom.targetCircle.classList.add('is-paused');
+    return;
+  }
+
+  const ratio = Math.max(0, state.timeLeft / totalSec);
+  dom.timerProgress.style.strokeDashoffset = String(RING_CIRCUMFERENCE * (1 - ratio));
+
+  if (state.phase === 'paused') {
+    dom.targetCircle.classList.add('is-paused');
+    dom.timerSub.textContent = `Pausa · ${state.timeLeft}s`;
+    dom.pausedTime.textContent = `Pausa · ${state.timeLeft}s`;
+  } else {
+    dom.timerSub.textContent = state.discipline === 'letters' ? 'letras' : `${state.timeLeft}s`;
+    if (state.timeLeft <= 10 && state.timeLeft > 0) {
+      dom.targetCircle.classList.add('is-urgent');
+    } else if (state.timeLeft <= 18 && state.timeLeft > 10 && state.discipline === 'numbers') {
+      dom.targetCircle.classList.add('is-warning');
+    } else if (state.timeLeft <= 15 && state.timeLeft > 10 && state.discipline === 'letters') {
+      dom.targetCircle.classList.add('is-warning');
+    } else if (state.timeLeft === 0) {
+      dom.targetCircle.classList.add('is-paused');
+    }
+  }
+}
+
+function stopTimer() {
+  clearInterval(state.timerInterval);
+  state.timerInterval = null;
+  state.timerRunning = false;
+  updateTimerVisual();
+}
+
+function startTimer() {
+  if (!state.timerEnabled || state.exactReached || state.timeLeft <= 0) return;
+  clearInterval(state.timerInterval);
+  state.timerRunning = true;
+  updateTimerVisual();
+  state.timerInterval = setInterval(() => {
+    state.timeLeft = Math.max(0, state.timeLeft - 1);
+    updateTimerVisual();
+    syncUI();
+    if (state.timeLeft <= 10 && state.timeLeft > 0) {
+      playTick(state.timeLeft);
+    } else if (state.timeLeft === 0) {
+      stopTimer();
+      playTimeUp();
+      showToast('Tiempo agotado');
+    }
+  }, 1000);
+}
+
+function resetTimer(autoStart) {
+  stopTimer();
+  state.timeLeft = getRoundSeconds();
+  updateTimerVisual();
+  if (autoStart && state.timerEnabled && state.phase === 'playing') {
+    startTimer();
+  }
+}
+
+/* ==========================================================================
+   Session Switching (Discipline: Cifras/Letras × Mode: Practicar/En directo)
+   ========================================================================== */
+
+function sessionKey(discipline = state.discipline, mode = state.mode) {
+  return `${discipline}:${mode}`;
+}
+
+function captureSession(discipline, mode) {
+  let savedPhase = state.phase;
+  const totalSec = discipline === 'letters' ? LETTERS_SECONDS : NUMBERS_SECONDS;
+  if (mode === 'solo') {
+    if (savedPhase === 'countdown') {
+      const hasProgress =
+        discipline === 'letters'
+          ? state.foundWords.length > 0 || state.timeLeft < totalSec
+          : state.steps.length > 0 || state.timeLeft < totalSec;
+      savedPhase = hasProgress ? 'paused' : 'welcome';
+    } else if (savedPhase === 'playing' && !state.exactReached && state.timeLeft > 0) {
+      savedPhase = 'paused';
+    }
+  }
+  return {
+    discipline,
+    phase: savedPhase,
+    target: state.target,
+    tiles: state.tiles.map((t) => ({ ...t })),
+    steps: state.steps.map((s) => ({ ...s })),
+    selectedA: state.selectedA,
+    selectedOp: state.selectedOp,
+    nextTileId: state.nextTileId,
+    nextStepId: state.nextStepId,
+    exactReached: state.exactReached,
+    letterTiles: state.letterTiles.map((t) => ({ ...t })),
+    wordSlots: state.wordSlots.map((s) => ({ ...s })),
+    foundWords: state.foundWords.map((w) => ({ ...w })),
+    accentArmed: false,
+    timeLeft: state.timeLeft,
+    hasActiveLiveRound: state.hasActiveLiveRound,
+    hasActiveLiveLetters: state.hasActiveLiveLetters,
+  };
+}
+
+function restoreSession(snap) {
+  clearKbdBuffer();
+  clearFeedback();
+  clearWordFeedback();
+  stopTimer();
+
+  state.phase = snap.phase;
+  state.target = snap.target;
+  state.tiles = snap.tiles.map((t) => ({ ...t }));
+  state.steps = snap.steps.map((s) => ({ ...s }));
+  state.selectedA = snap.selectedA;
+  state.selectedOp = snap.selectedOp;
+  state.nextTileId = snap.nextTileId;
+  state.nextStepId = snap.nextStepId;
+  state.exactReached = snap.exactReached;
+  state.letterTiles = (snap.letterTiles || []).map((t) => ({ ...t }));
+  state.wordSlots = (snap.wordSlots || []).map((s) => ({ ...s }));
+  state.foundWords = (snap.foundWords || []).map((w) => ({ ...w }));
+  state.accentArmed = false;
+  state.timeLeft = snap.timeLeft;
+  state.hasActiveLiveRound = snap.hasActiveLiveRound;
+  state.hasActiveLiveLetters = snap.hasActiveLiveLetters;
+
+  if (state.discipline === 'letters') {
+    renderLetterTiles();
+    renderWordSlots();
+    renderFoundWords();
+    syncPhaseUI();
+    syncLettersUI();
+  } else {
+    dom.targetDisplay.textContent = state.target ? String(state.target) : '---';
+
+    dom.baseTiles.innerHTML = '';
+    for (const tile of state.tiles.filter((t) => !t.isDerived)) {
+      dom.baseTiles.appendChild(createTileButton(tile));
+    }
+
+    dom.derivedTiles.innerHTML = '';
+    const derivedTiles = state.tiles.filter((t) => t.isDerived);
+    for (const tile of derivedTiles) {
+      const btn = createTileButton(tile);
+      if (tile.value === state.target) btn.classList.add('is-exact-tile');
+      dom.derivedTiles.appendChild(btn);
+    }
+    dom.derivedSection.classList.toggle('has-items', derivedTiles.length > 0);
+
+    dom.historyList.innerHTML = '';
+    state.steps.forEach((step, idx) => {
+      dom.historyList.appendChild(createHistoryItem(step, idx + 1));
+    });
+    dom.historyWrapper.classList.toggle('is-open', state.steps.length > 0);
+
+    syncPhaseUI();
+    syncUI();
+  }
+  updateTimerVisual();
+}
+
+function switchContext(nextDiscipline, nextMode) {
+  if (state.discipline === nextDiscipline && state.mode === nextMode) return;
+
+  cancelCountdown();
+  stopTimer();
+  sessions[sessionKey(state.discipline, state.mode)] = captureSession(state.discipline, state.mode);
+
+  state.discipline = nextDiscipline;
+  state.mode = nextMode;
+  document.documentElement.dataset.discipline = nextDiscipline;
+
+  // Update top segmented control
+  dom.segmented.dataset.active = nextMode;
+  dom.tabSolo.classList.toggle('is-active', nextMode === 'solo');
+  dom.tabSolo.setAttribute('aria-selected', String(nextMode === 'solo'));
+  dom.tabLive.classList.toggle('is-active', nextMode === 'live');
+  dom.tabLive.setAttribute('aria-selected', String(nextMode === 'live'));
+
+  // Update top discipline segmented control
+  dom.dockPill.dataset.discipline = nextDiscipline;
+  dom.dockNumbers.classList.toggle('is-active', nextDiscipline === 'numbers');
+  dom.dockNumbers.setAttribute('aria-selected', String(nextDiscipline === 'numbers'));
+  dom.dockLetters.classList.toggle('is-active', nextDiscipline === 'letters');
+  dom.dockLetters.setAttribute('aria-selected', String(nextDiscipline === 'letters'));
+  if (nextDiscipline === 'letters') {
+    ensureLettersDictionary();
+  }
+
+  // Close both live setup panels before deciding which one opens
+  dom.liveWrapper.classList.remove('is-open');
+  dom.lettersLiveWrapper.classList.remove('is-open');
+
+  const saved = sessions[sessionKey(nextDiscipline, nextMode)];
+
+  if (nextMode === 'live') {
+    const hasActive =
+      nextDiscipline === 'letters'
+        ? saved?.hasActiveLiveLetters && saved.phase !== 'live-setup'
+        : saved?.hasActiveLiveRound && saved.phase !== 'live-setup';
+    if (hasActive) {
+      restoreSession(saved);
+    } else {
+      openLiveSetup(true);
+    }
+  } else {
+    if (saved) {
+      restoreSession(saved);
+    } else if (nextDiscipline === 'letters') {
+      prepareWelcomeLettersBoard();
+    } else {
+      prepareWelcomeBoard();
+    }
+  }
+}
+
+function setMode(mode) {
+  switchContext(state.discipline, mode);
+}
+
+function setDiscipline(discipline) {
+  switchContext(discipline, state.mode);
+}
+
+function openLiveSetup(open) {
+  const isLetters = state.discipline === 'letters';
+  const wrapper = isLetters ? dom.lettersLiveWrapper : dom.liveWrapper;
+  dom.liveWrapper.classList.toggle('is-open', !isLetters && open);
+  dom.lettersLiveWrapper.classList.toggle('is-open', isLetters && open);
+
+  if (open) {
+    stopTimer();
+    state.phase = 'live-setup';
+    if (isLetters) {
+      dom.lettersLiveError.textContent = '';
+      renderLettersLivePreview();
+    } else {
+      dom.liveError.textContent = '';
+    }
+    syncPhaseUI();
+    if (isLetters) syncLettersUI();
+    else syncUI();
+
+    setTimeout(() => {
+      if (isLetters) {
+        dom.lettersLiveInput.focus();
+      } else {
+        const firstEmpty = dom.liveTileInputs.find((i) => i.value.trim() === '');
+        (firstEmpty || dom.liveTileInputs[0]).focus();
+      }
+    }, 180);
+  } else if (state.mode === 'live') {
+    wrapper.classList.remove('is-open');
+    state.phase = 'playing';
+    syncPhaseUI();
+  }
+}
+
+function sanitizeLiveLetters(raw) {
+  return stripAccents(raw)
+    .toUpperCase()
+    .replace(/[^A-ZÑ]/g, '')
+    .slice(0, 10);
+}
+
+function renderLettersLivePreview() {
+  const clean = sanitizeLiveLetters(dom.lettersLiveInput.value);
+  dom.lettersLiveCount.textContent = `${clean.length} / 10`;
+  dom.lettersLivePreview.innerHTML = '';
+  for (let i = 0; i < 10; i++) {
+    const span = document.createElement('span');
+    span.className = 'letters-live-slot' + (clean[i] ? ' is-filled' : '');
+    span.textContent = clean[i] || '·';
+    dom.lettersLivePreview.appendChild(span);
+  }
+}
+
+function handleLettersLiveSubmit(e) {
+  e.preventDefault();
+  dom.lettersLiveError.textContent = '';
+  const clean = sanitizeLiveLetters(dom.lettersLiveInput.value);
+  if (clean.length !== 10) {
+    dom.lettersLiveError.textContent = 'Introduce exactamente 10 letras (A–Z o Ñ).';
+    dom.lettersLiveInput.classList.add('is-invalid');
+    return;
+  }
+  dom.lettersLiveInput.classList.remove('is-invalid');
+  state.hasActiveLiveLetters = true;
+  ensureAudio();
+  ensureLettersDictionary();
+  dom.lettersLiveWrapper.classList.remove('is-open');
+  loadLettersBoard(clean.split(''), { phase: 'playing', startTimer: state.timerEnabled });
+}
+
+function clearLiveForm() {
+  dom.liveTarget.value = '';
+  dom.liveTarget.classList.remove('is-invalid');
+  for (const inp of dom.liveTileInputs) {
+    inp.value = '';
+    inp.classList.remove('is-invalid');
+  }
+  dom.liveError.textContent = '';
+  state.activeLiveSlot = 0;
+  dom.liveTileInputs[0].focus();
+}
+
+function handleQuickChip(value) {
+  // Fill active slot if empty, otherwise first empty slot, otherwise active slot
+  let idx = state.activeLiveSlot;
+  if (idx < 0 || idx >= 6 || dom.liveTileInputs[idx].value.trim() !== '') {
+    const firstEmpty = dom.liveTileInputs.findIndex((inp) => inp.value.trim() === '');
+    idx = firstEmpty !== -1 ? firstEmpty : Math.min(5, Math.max(0, idx));
+  }
+
+  dom.liveTileInputs[idx].value = String(value);
+  dom.liveTileInputs[idx].classList.remove('is-invalid');
+  dom.liveError.textContent = '';
+
+  // Advance to next empty tile, or jump to Target once all 6 are filled!
+  const nextEmpty = dom.liveTileInputs.findIndex((inp) => inp.value.trim() === '');
+  if (nextEmpty !== -1) {
+    state.activeLiveSlot = nextEmpty;
+    dom.liveTileInputs[nextEmpty].focus();
+  } else {
+    state.activeLiveSlot = 5;
+    dom.liveTarget.focus();
+  }
+}
+
+function handleLiveSubmit(e) {
+  e.preventDefault();
+  dom.liveError.textContent = '';
+
+  const nums = [];
+  let tilesValid = true;
+  for (const inp of dom.liveTileInputs) {
+    const v = Number(inp.value.trim());
+    const ok = Number.isInteger(v) && v >= 1 && v <= 999;
+    inp.classList.toggle('is-invalid', !ok);
+    if (!ok) tilesValid = false;
+    else nums.push(v);
+  }
+
+  const targetVal = Number(dom.liveTarget.value.trim());
+  const targetValid = Number.isInteger(targetVal) && targetVal >= 1 && targetVal <= 9999;
+  dom.liveTarget.classList.toggle('is-invalid', !targetValid);
+
+  if (!tilesValid || !targetValid) {
+    dom.liveError.textContent = 'Completa las 6 fichas y el objetivo (101–999).';
+    return;
+  }
+
+  state.hasActiveLiveRound = true;
+  ensureAudio();
+  dom.liveWrapper.classList.remove('is-open');
+  loadBoard(targetVal, nums, { phase: 'playing', startTimer: state.timerEnabled });
+}
+
+/* ==========================================================================
+   Solver Modal
+   ========================================================================== */
+
+async function openSolverModal() {
+  if (state.phase === 'welcome' || state.phase === 'live-setup') return;
+
+  if (state.discipline === 'letters') {
+    const rack = state.letterTiles.map((t) => t.char);
+    if (rack.length === 0) return;
+
+    if (!isDictionaryLoaded()) {
+      showToast('Cargando diccionario…');
+      try {
+        await loadDictionary(`/words-es.txt?v=${APP_VERSION}`);
+      } catch {
+        showToast('No se pudo cargar el diccionario');
+        return;
+      }
+    }
+
+    const res = solveLetters(rack, 28);
+    dom.solverSummary.classList.toggle('is-approx', res.bestLength < 5);
+    dom.solverSummary.textContent =
+      res.words.length > 0
+        ? `Mejor palabra encontrada: ${res.bestLength} letras (toca cualquiera para verla en la RAE).`
+        : 'No se encontraron palabras en el diccionario con estas letras.';
+
+    dom.solverSteps.innerHTML = '';
+    const grid = document.createElement('div');
+    grid.className = 'solver-word-grid';
+    for (const w of res.words) {
+      const a = document.createElement('a');
+      a.className = 'solver-word-link' + (w.length === res.bestLength ? ' is-top' : '');
+      a.href = `https://dle.rae.es/${encodeURIComponent(w)}`;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.innerHTML = `<span>${w.toUpperCase()}</span><span class="word-chip-len">${w.length}</span>`;
+      grid.appendChild(a);
+    }
+    dom.solverSteps.appendChild(grid);
+    dom.solverMeta.textContent = `Letras: ${rack.join(' · ')} — ${res.elapsedMs} ms`;
+    dom.solverDialog.showModal();
+    return;
+  }
+
+  const baseNums = state.tiles.filter((t) => !t.isDerived).map((t) => t.value);
+  if (baseNums.length === 0 || !state.target) return;
+
+  const result = solveNumbers(baseNums, state.target);
+
+  dom.solverSummary.classList.toggle('is-approx', !result.exact);
+  if (result.exact) {
+    const stepWord = result.steps.length === 1 ? 'paso' : 'pasos';
+    dom.solverSummary.textContent =
+      result.steps.length === 0
+        ? `El objetivo ${state.target} ya está entre las fichas iniciales.`
+        : `Solución exacta para ${state.target} en ${result.steps.length} ${stepWord}.`;
+  } else {
+    dom.solverSummary.textContent = `Sin solución exacta. Mejor aproximación: ${result.bestValue} (a ${result.diff} de ${state.target}).`;
+  }
+
+  dom.solverSteps.innerHTML = '';
+  result.steps.forEach((st, idx) => {
+    const li = document.createElement('li');
+    li.className = 'solver-step-row';
+    li.innerHTML = `
+      <span class="history-index">${idx + 1}.</span>
+      <span>${st.a}</span>
+      <span class="history-op" data-op="${st.op}">${st.op}</span>
+      <span>${st.b}</span>
+      <span class="history-eq">=</span>
+      <span class="history-res">${st.res}</span>
+    `;
+    dom.solverSteps.appendChild(li);
+  });
+
+  dom.solverMeta.textContent = `Fichas: ${baseNums.join(' · ')} — ${result.elapsedMs} ms`;
+  dom.solverDialog.showModal();
+}
+
+/* ==========================================================================
+   Keyboard Support
+   ========================================================================== */
+
+function clearKbdBuffer() {
+  clearTimeout(state.kbdTimeout);
+  state.kbdTimeout = null;
+  state.kbdBuffer = '';
+  dom.kbdBuffer.hidden = true;
+}
+
+function getAvailableTiles() {
+  return state.tiles.filter((t) => !t.used);
+}
+
+function commitKbdBuffer() {
+  if (!state.kbdBuffer) return false;
+  const val = Number(state.kbdBuffer);
+  clearKbdBuffer();
+
+  const available = getAvailableTiles();
+  const match =
+    available.find((t) => t.value === val && t.id !== state.selectedA) ||
+    available.find((t) => t.value === val);
+
+  if (match) {
+    handleTileClick(match.id);
+    return true;
+  }
+
+  showFeedback(`Sin ficha libre con valor ${val}`);
+  return false;
+}
+
+function handleDigitKey(digit) {
+  clearTimeout(state.kbdTimeout);
+  state.kbdBuffer += digit;
+
+  const available = getAvailableTiles();
+  const exactMatch = available.some((t) => String(t.value) === state.kbdBuffer);
+  const longerPrefix = available.some(
+    (t) => String(t.value).startsWith(state.kbdBuffer) && String(t.value).length > state.kbdBuffer.length
+  );
+
+  if (exactMatch && !longerPrefix) {
+    commitKbdBuffer();
+    return;
+  }
+
+  dom.kbdBuffer.textContent = `Tecleando: ${state.kbdBuffer}`;
+  dom.kbdBuffer.hidden = false;
+
+  if (!exactMatch && !longerPrefix && state.kbdBuffer.length > 1) {
+    state.kbdBuffer = digit;
+    const retryExact = available.some((t) => String(t.value) === digit);
+    const retryPrefix = available.some(
+      (t) => String(t.value).startsWith(digit) && String(t.value).length > 1
+    );
+    if (retryExact && !retryPrefix) {
+      commitKbdBuffer();
+      return;
+    }
+    dom.kbdBuffer.textContent = `Tecleando: ${state.kbdBuffer}`;
+  }
+
+  state.kbdTimeout = setTimeout(() => {
+    commitKbdBuffer();
+  }, 460);
+}
+
+function handleGlobalKeydown(e) {
+  const tag = e.target?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  if (dom.solverDialog.open || dom.helpDialog.open || dom.settingsDialog.open) return;
+
+  if (state.phase === 'welcome') {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      startReadyCountdown();
+    }
+    return;
+  }
+
+  if (state.phase === 'paused') {
+    if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      handleCircleClick();
+    }
+    return;
+  }
+
+  if (state.phase !== 'playing') return;
+
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+    e.preventDefault();
+    undoLast();
+    return;
+  }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+  const key = e.key;
+
+  // Keyboard support for Letters discipline
+  if (state.discipline === 'letters') {
+    if (key === 'Backspace') {
+      e.preventDefault();
+      removeLastLetter();
+      return;
+    }
+    if (key === 'Enter') {
+      e.preventDefault();
+      submitCurrentWord();
+      return;
+    }
+    if (key === 'Escape') {
+      e.preventDefault();
+      clearCurrentWord();
+      return;
+    }
+    if (key === ' ') {
+      e.preventDefault();
+      handleCircleClick();
+      return;
+    }
+    if (key === 'Dead' || key === '´' || key === "'") {
+      e.preventDefault();
+      handleAccentButton();
+      return;
+    }
+    if (/^[a-zñáéíóúü]$/i.test(key)) {
+      e.preventDefault();
+      const base = stripAccents(key).toUpperCase();
+      const match = state.letterTiles.find((t) => !t.used && t.char === base);
+      if (match) {
+        const hasExplicitAccent = /[áéíóúü]/i.test(key);
+        handleLetterTileClick(match.id, hasExplicitAccent ? key.toUpperCase() : null);
+      } else {
+        showWordFeedback(`No queda ninguna «${base}» libre`);
+      }
+      return;
+    }
+    if (key === '?') {
+      e.preventDefault();
+      dom.helpDialog.showModal();
+    }
+    return;
+  }
+
+  if (/^[0-9]$/.test(key)) {
+    e.preventDefault();
+    handleDigitKey(key);
+    return;
+  }
+
+  if (key === '+' || key === '-' || key === '*' || key === 'x' || key === 'X' || key === '/' || key === '÷') {
+    e.preventDefault();
+    const map = { '+': '+', '-': '−', '*': '×', x: '×', X: '×', '/': '÷', '÷': '÷' };
+    handleOperatorClick(map[key]);
+    return;
+  }
+
+  if (key === 'Enter' && state.kbdBuffer) {
+    e.preventDefault();
+    commitKbdBuffer();
+    return;
+  }
+
+  if (key === 'Backspace') {
+    e.preventDefault();
+    if (state.kbdBuffer) clearKbdBuffer();
+    else undoLast();
+    return;
+  }
+
+  if (key === 'Escape') {
+    e.preventDefault();
+    clearKbdBuffer();
+    state.selectedA = null;
+    state.selectedOp = null;
+    clearFeedback();
+    syncUI();
+    return;
+  }
+
+  if (key === ' ') {
+    e.preventDefault();
+    handleCircleClick();
+    return;
+  }
+
+  const lower = key.toLowerCase();
+  if (lower === 'r') {
+    e.preventDefault();
+    resetCalculations();
+  } else if (lower === 'n' && state.mode === 'solo') {
+    e.preventDefault();
+    startReadyCountdown();
+  } else if (lower === 's') {
+    e.preventDefault();
+    openSolverModal();
+  } else if (key === '?') {
+    e.preventDefault();
+    dom.helpDialog.showModal();
+  }
+}
+
+/* ==========================================================================
+   Dialog Wiring
+   ========================================================================== */
+
+function setupDialogs() {
+  const dialogs = [dom.settingsDialog, dom.solverDialog, dom.helpDialog];
+
+  for (const dialog of dialogs) {
+    dialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      closeTopLayer(dialog);
+    });
+
+    dialog.querySelectorAll('[data-close-dialog]').forEach((btn) => {
+      btn.addEventListener('click', () => closeTopLayer(dialog));
+    });
+  }
+
+  dom.settingsDialog.addEventListener('close', stopSoundPreview);
+
+  if (!('closedBy' in HTMLDialogElement.prototype)) {
+    const isOutside = (e, dialog) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    for (const dialog of dialogs) {
+      let pressedOutside = false;
+      dialog.addEventListener('pointerdown', (e) => {
+        pressedOutside = isOutside(e, dialog);
+      });
+      dialog.addEventListener('pointerup', (e) => {
+        if (pressedOutside && isOutside(e, dialog)) closeTopLayer(dialog);
+      });
+    }
+  }
+}
+
+/* ==========================================================================
+   PWA Reload & Silent Version Check
+   ========================================================================== */
+
+function cleanReloadQueryParam() {
+  const url = new URL(window.location.href);
+  if (url.searchParams.has('r')) {
+    url.searchParams.delete('r');
+    window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+  }
+}
+
+function forceReloadApp() {
+  // Close any open modal before reloading so iOS standalone PWA never freezes
+  for (const dlg of [dom.settingsDialog, dom.solverDialog, dom.helpDialog]) {
+    if (dlg?.open) {
+      try {
+        dlg.close();
+      } catch {
+        // ignore
+      }
+    }
+  }
+  window.location.reload();
+}
+
+async function checkForUpdates() {
+  try {
+    const res = await fetch(`/version.json?t=${Date.now()}`, {
+      cache: 'no-store',
+      headers: { 'Cache-Control': 'no-cache' },
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data?.version && data.version !== APP_VERSION) {
+      dom.updateBannerText.textContent = `v${data.version} disponible`;
+      showElement(dom.updateBanner);
+    }
+  } catch {
+    // Offline or network hiccup — stay silent
+  }
+}
+
+/* ==========================================================================
+   Event Listeners & Bootstrap
+   ========================================================================== */
+
+function bindEvents() {
+  dom.tabSolo.addEventListener('click', () => setMode('solo'));
+  dom.tabLive.addEventListener('click', () => setMode('live'));
+  dom.dockNumbers.addEventListener('click', () => setDiscipline('numbers'));
+  dom.dockLetters.addEventListener('click', () => setDiscipline('letters'));
+  dom.btnSound.addEventListener('click', toggleSound);
+  dom.btnSettings.addEventListener('click', () => {
+    checkForUpdates();
+    dom.settingsDialog.showModal();
+  });
+  dom.btnHelp.addEventListener('click', () => dom.helpDialog.showModal());
+  dom.btnVersionReload.addEventListener('click', forceReloadApp);
+  dom.exactCelebrationCard.addEventListener('click', hideExactCelebration);
+
+  // Prevent touch scrolling on iOS while screen is blurred
+  document.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!document.body.classList.contains('is-scroll-locked')) return;
+      if (e.target?.closest?.('dialog[open]')) return;
+      e.preventDefault();
+    },
+    { passive: false }
+  );
+  dom.btnSettingsReload.addEventListener('click', forceReloadApp);
+  dom.updateBanner.addEventListener('click', forceReloadApp);
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      checkForUpdates();
+    }
+  });
+  window.addEventListener('pageshow', checkForUpdates);
+  window.addEventListener('focus', checkForUpdates);
+
+  dom.btnWelcomePlay.addEventListener('click', () => {
+    startReadyCountdown();
+  });
+
+  dom.targetCircle.addEventListener('click', () => {
+    ensureAudio();
+    handleCircleClick();
+  });
+  dom.btnSolve.addEventListener('click', openSolverModal);
+  dom.btnLettersReset.addEventListener('click', resetLettersRound);
+  dom.btnPrimaryRound.addEventListener('click', () => {
+    if (state.mode === 'live') {
+      openLiveSetup(true);
+    } else {
+      startReadyCountdown();
+    }
+  });
+
+  // Settings modal events
+  for (const btn of dom.themeBtns) {
+    btn.addEventListener('click', () => applyTheme(btn.dataset.themeChoice));
+  }
+
+  dom.settingTimer.addEventListener('change', () => {
+    state.timerEnabled = dom.settingTimer.checked;
+    localStorage.setItem('calc-cifras-timer', String(state.timerEnabled));
+    if (state.phase === 'playing') {
+      if (state.timerEnabled) resetTimer(true);
+      else stopTimer();
+    } else {
+      updateTimerVisual();
+    }
+  });
+
+  for (const pill of dom.soundPills) {
+    pill.addEventListener('click', () => {
+      state.soundProfile = pill.dataset.soundProfile;
+      localStorage.setItem('calc-cifras-sound-profile', state.soundProfile);
+      syncSettingsUI();
+      previewSoundProfile(state.soundProfile);
+    });
+  }
+
+  for (const pill of dom.largePills) {
+    pill.addEventListener('click', () => {
+      state.largeCount = pill.dataset.large;
+      localStorage.setItem('calc-cifras-large', state.largeCount);
+      syncSettingsUI();
+      if (state.mode === 'solo' && state.phase === 'playing') {
+        startSoloRound();
+      }
+    });
+  }
+
+  for (const pill of dom.vowelPills) {
+    pill.addEventListener('click', () => {
+      state.vowelCount = pill.dataset.vowels;
+      localStorage.setItem('calc-cifras-vowels', state.vowelCount);
+      syncSettingsUI();
+      if (state.discipline === 'letters' && state.mode === 'solo' && state.phase === 'playing') {
+        startSoloLettersRound();
+      }
+    });
+  }
+
+  dom.settingAccents.addEventListener('change', () => {
+    state.requireAccents = dom.settingAccents.checked;
+    localStorage.setItem('calc-cifras-accents', String(state.requireAccents));
+  });
+
+  // Letters board & live input events
+  dom.btnLetterAccent.addEventListener('click', handleAccentButton);
+  dom.btnLetterBackspace.addEventListener('click', removeLastLetter);
+  dom.btnLetterClear.addEventListener('click', clearCurrentWord);
+  dom.btnLetterSubmit.addEventListener('click', submitCurrentWord);
+
+  dom.lettersLiveForm.addEventListener('submit', handleLettersLiveSubmit);
+  dom.lettersLiveInput.addEventListener('input', () => {
+    dom.lettersLiveInput.classList.remove('is-invalid');
+    dom.lettersLiveError.textContent = '';
+    renderLettersLivePreview();
+  });
+  dom.btnLettersLiveClear.addEventListener('click', () => {
+    dom.lettersLiveInput.value = '';
+    dom.lettersLiveError.textContent = '';
+    dom.lettersLiveInput.classList.remove('is-invalid');
+    renderLettersLivePreview();
+    dom.lettersLiveInput.focus();
+  });
+
+  // Live form events (1º 6 fichas, 2º Objetivo)
+  dom.btnLiveClear.addEventListener('click', clearLiveForm);
+  dom.liveForm.addEventListener('submit', handleLiveSubmit);
+
+  dom.liveTileInputs.forEach((inp, idx) => {
+    inp.addEventListener('click', () => {
+      state.activeLiveSlot = idx;
+      if (inp.readOnly && inp.value !== '') {
+        inp.value = '';
+      }
+    });
+    inp.addEventListener('focus', () => {
+      state.activeLiveSlot = idx;
+      inp.select();
+    });
+    inp.addEventListener('input', () => {
+      inp.value = inp.value.replace(/\D/g, '').slice(0, 3);
+      inp.classList.remove('is-invalid');
+    });
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === ' ' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        if (idx < 5) dom.liveTileInputs[idx + 1].focus();
+        else dom.liveTarget.focus();
+      } else if (e.key === 'ArrowLeft' && idx > 0) {
+        e.preventDefault();
+        dom.liveTileInputs[idx - 1].focus();
+      } else if (e.key === 'Enter') {
+        // Jump to next empty tile or target instead of submitting prematurely
+        const nextEmpty = dom.liveTileInputs.findIndex((el, i) => i > idx && el.value.trim() === '');
+        if (nextEmpty !== -1) {
+          e.preventDefault();
+          dom.liveTileInputs[nextEmpty].focus();
+        } else if (dom.liveTarget.value.trim() === '') {
+          e.preventDefault();
+          dom.liveTarget.focus();
+        }
+      }
+    });
+  });
+
+  dom.liveTarget.addEventListener('input', () => {
+    dom.liveTarget.value = dom.liveTarget.value.replace(/\D/g, '').slice(0, 3);
+    dom.liveTarget.classList.remove('is-invalid');
+  });
+
+  dom.quickChips.addEventListener('click', (e) => {
+    const chip = e.target.closest('.quick-chip');
+    if (!chip) return;
+    handleQuickChip(chip.dataset.val);
+  });
+
+  // On coarse touch devices (mobile/tablet), keep system keyboard closed for Cifras live setup
+  // since the user has the quick tile chips + built-in numeric keypad
+  if (window.matchMedia?.('(pointer: coarse)').matches) {
+    dom.liveTarget.readOnly = true;
+    for (const inp of dom.liveTileInputs) {
+      inp.readOnly = true;
+    }
+  }
+
+  dom.liveNumpad.addEventListener('click', (e) => {
+    const key = e.target.closest('.numpad-key');
+    if (!key) return;
+    dom.liveTarget.classList.remove('is-invalid');
+    dom.liveError.textContent = '';
+
+    if (key.dataset.digit !== undefined) {
+      if (dom.liveTarget.value.length < 3) {
+        dom.liveTarget.value += key.dataset.digit;
+      }
+    } else if (key.dataset.action === 'back') {
+      dom.liveTarget.value = dom.liveTarget.value.slice(0, -1);
+    } else if (key.dataset.action === 'clear') {
+      dom.liveTarget.value = '';
+    }
+  });
+
+  for (const btn of dom.opBtns) {
+    btn.addEventListener('click', () => handleOperatorClick(btn.dataset.op));
+  }
+
+  dom.btnUndo.addEventListener('click', undoLast);
+  dom.btnReset.addEventListener('click', resetCalculations);
+
+  document.addEventListener('pointerdown', () => ensureAudio(), { once: true, passive: true });
+  document.addEventListener('keydown', handleGlobalKeydown);
+}
+
+cleanReloadQueryParam();
+loadPreferences();
+setupDialogs();
+bindEvents();
+prepareWelcomeBoard();
+checkForUpdates();
