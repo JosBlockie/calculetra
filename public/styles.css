@@ -1719,9 +1719,10 @@ select:focus-visible {
 }
 
 .letter-tile {
-  height: 52px;
+  height: 58px;
   border-radius: 12px;
-  font-size: 1.15rem;
+  font-size: 2rem;
+  line-height: 1;
   padding: 0;
   background: #c4a4ff;
   border-color: #b18aff;
@@ -2850,9 +2851,9 @@ kbd {
   }
 
   .letter-tile {
-    height: 46px;
+    height: 52px;
     border-radius: 9px;
-    font-size: 1.02rem;
+    font-size: clamp(1.35rem, 5.4vw, 2rem);
   }
 
   .bottom-actions.is-triple .btn-outline-accent {
