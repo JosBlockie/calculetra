@@ -84,7 +84,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.3.11';
+const APP_VERSION = '1.3.12';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -780,6 +780,7 @@ function cancelCountdown({ stopAudio = true } = {}) {
 
 let confettiAnimId = null;
 let exactCelebrationTimeout = null;
+let optimalRevealTimeout = null;
 
 function showExactCelebration(target, usedSec, title = '¡Cifra exacta!', customSub = null) {
   clearTimeout(exactCelebrationTimeout);
@@ -798,6 +799,7 @@ function showExactCelebration(target, usedSec, title = '¡Cifra exacta!', custom
 
 function hideExactCelebration() {
   clearTimeout(exactCelebrationTimeout);
+  clearTimeout(optimalRevealTimeout);
   hideElement(dom.exactCelebration);
 }
 
@@ -2024,6 +2026,44 @@ function updateTimerVisual() {
   }
 }
 
+function celebrateOptimalApproximationOnTimeUp() {
+  if (state.discipline !== 'numbers' || state.exactReached) return;
+  const derived = state.tiles.filter((t) => t.isDerived);
+  if (derived.length === 0) return;
+
+  const baseNumbers = state.tiles.filter((t) => !t.isDerived).map((t) => t.value);
+  if (baseNumbers.length === 0) return;
+
+  let userBest = derived[0].value;
+  let userBestDiff = Math.abs(userBest - state.target);
+  for (const t of derived) {
+    const d = Math.abs(t.value - state.target);
+    if (d < userBestDiff) {
+      userBestDiff = d;
+      userBest = t.value;
+    }
+  }
+
+  const sol = solveNumbers(baseNumbers, state.target);
+  if (!sol.exact && userBestDiff === sol.diff) {
+    const targetSnapshot = state.target;
+    clearTimeout(optimalRevealTimeout);
+    optimalRevealTimeout = setTimeout(() => {
+      if (state.discipline !== 'numbers' || state.target !== targetSnapshot || state.phase !== 'playing') {
+        return;
+      }
+      playExactChime();
+      launchConfetti();
+      showExactCelebration(
+        userBest,
+        getRoundSeconds(),
+        '¡Aproximación óptima!',
+        `${userBest} · a ${userBestDiff} · no había exacto`
+      );
+    }, 450);
+  }
+}
+
 function stopTimer({ keepFinalAudio = false } = {}) {
   clearTimeout(state.timerInterval);
   clearInterval(state.timerInterval);
@@ -2072,6 +2112,8 @@ function startTimer() {
           if (candidate) {
             evaluateDeferredWord(candidate);
           }
+        } else if (state.discipline === 'numbers' && !state.exactReached) {
+          celebrateOptimalApproximationOnTimeUp();
         }
         return;
       }
