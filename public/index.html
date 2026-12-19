@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Google+Sans+Code:ital,wght@0,300..700;1,300..700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=1.2.11">
+  <link rel="stylesheet" href="/styles.css?v=1.2.12">
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -334,7 +334,7 @@
       <a href="https://doscontrauno.com" target="_blank" rel="noopener noreferrer" class="footer-link">doscontrauno.com</a>
     </p>
     <p class="footer-version">
-      <button type="button" id="btn-version-reload" class="footer-version-btn" title="Recargar aplicación">v1.2.11 ↻</button>
+      <button type="button" id="btn-version-reload" class="footer-version-btn" title="Recargar aplicación">v1.2.12 ↻</button>
     </p>
   </footer>
 
@@ -496,7 +496,7 @@
         <div class="setting-row setting-row-divider">
           <div class="setting-info">
             <span class="setting-label">Aplicación</span>
-            <span id="settings-version-label" class="setting-desc">Versión v1.2.11</span>
+            <span id="settings-version-label" class="setting-desc">Versión v1.2.12</span>
           </div>
           <button type="button" id="btn-settings-reload" class="btn btn-soft-sm">
             Recargar app
@@ -588,6 +588,21 @@
           <p class="help-tip">Truco: tras obtener un resultado, pulsa directamente un operador para encadenarlo sin volver a seleccionarlo.</p>
         </section>
 
+        <section class="help-section feedback-box">
+          <h2>Sugerencias y fallos</h2>
+          <p class="feedback-copy">¿Has visto algún fallo, falta una palabra válida o tienes una idea para mejorar Calculetra?</p>
+          <button type="button" id="btn-reveal-contact" class="btn btn-soft-sm">
+            Escribir sugerencia
+          </button>
+          <div id="contact-revealed" class="contact-revealed" hidden>
+            <code id="contact-address" class="contact-address"></code>
+            <div class="contact-actions">
+              <a id="btn-open-mail" class="btn btn-primary btn-xs" href="#">Abrir correo</a>
+              <button type="button" id="btn-copy-mail" class="btn btn-soft-sm">Copiar</button>
+            </div>
+          </div>
+        </section>
+
         <section class="help-section legal-box">
           <h2>Aviso legal</h2>
           <p>
@@ -602,6 +617,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="/app.js?v=1.2.11"></script>
+  <script type="module" src="/app.js?v=1.2.12"></script>
 </body>
 </html>

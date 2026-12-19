@@ -84,7 +84,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.2.11';
+const APP_VERSION = '1.2.12';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -253,6 +253,11 @@ const dom = {
   solverSteps: document.getElementById('solver-steps'),
   solverMeta: document.getElementById('solver-meta'),
   helpDialog: document.getElementById('help-dialog'),
+  btnRevealContact: document.getElementById('btn-reveal-contact'),
+  contactRevealed: document.getElementById('contact-revealed'),
+  contactAddress: document.getElementById('contact-address'),
+  btnOpenMail: document.getElementById('btn-open-mail'),
+  btnCopyMail: document.getElementById('btn-copy-mail'),
 };
 
 /* ==========================================================================
@@ -2337,6 +2342,7 @@ function setupDialogs() {
   }
 
   dom.settingsDialog.addEventListener('close', stopSoundPreview);
+  dom.helpDialog.addEventListener('close', hideContactBox);
 
   if (!('closedBy' in HTMLDialogElement.prototype)) {
     const isOutside = (e, dialog) => {
@@ -2352,6 +2358,50 @@ function setupDialogs() {
         if (pressedOutside && isOutside(e, dialog)) closeTopLayer(dialog);
       });
     }
+  }
+}
+
+/* ==========================================================================
+   Bot-safe Obfuscated Contact Reveal
+   ========================================================================== */
+
+// Encoded char codes (+7 offset) — never stored in plain text in HTML or JS
+const CONTACT_CODES = [
+  106, 118, 117, 123, 104, 106, 123, 71, 107, 118, 122, 106, 118, 117, 123, 121, 104, 124, 117,
+  118, 53, 106, 118, 116,
+];
+
+function decodeContactAddress() {
+  return String.fromCharCode(...CONTACT_CODES.map((c) => c - 7));
+}
+
+function revealContactBox() {
+  const addr = decodeContactAddress();
+  const subject = encodeURIComponent(`[Calculetra v${APP_VERSION}] Sugerencia`);
+  dom.contactAddress.textContent = addr;
+  dom.btnOpenMail.href = `mailto:${addr}?subject=${subject}`;
+  dom.btnRevealContact.hidden = true;
+  showElement(dom.contactRevealed);
+}
+
+function hideContactBox() {
+  dom.contactAddress.textContent = '';
+  dom.btnOpenMail.href = '#';
+  dom.btnCopyMail.textContent = 'Copiar';
+  dom.btnRevealContact.hidden = false;
+  dom.contactRevealed.hidden = true;
+}
+
+async function copyContactAddress() {
+  const addr = decodeContactAddress();
+  try {
+    await navigator.clipboard.writeText(addr);
+    dom.btnCopyMail.textContent = '¡Copiado!';
+    setTimeout(() => {
+      dom.btnCopyMail.textContent = 'Copiar';
+    }, 2000);
+  } catch {
+    showToast(addr);
   }
 }
 
@@ -2414,6 +2464,8 @@ function bindEvents() {
   });
   dom.btnHelp.addEventListener('click', () => dom.helpDialog.showModal());
   dom.btnVersionReload.addEventListener('click', forceReloadApp);
+  dom.btnRevealContact.addEventListener('click', revealContactBox);
+  dom.btnCopyMail.addEventListener('click', copyContactAddress);
   dom.exactCelebrationCard.addEventListener('click', hideExactCelebration);
 
   // Prevent touch scrolling on iOS while screen is blurred
