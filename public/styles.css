@@ -2681,7 +2681,7 @@ dialog.modal[open]:where(:not([data-closing])) {
   color: var(--text-secondary);
 }
 
-.help-section h2 {
+.help-section h3 {
   margin: 0 0 8px;
   font-size: 0.84rem;
   font-weight: 700;
