@@ -1995,6 +1995,23 @@ select:focus-visible {
   color: var(--text-primary);
 }
 
+.footer-github-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  text-decoration: none;
+}
+
+.footer-github-link span {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.footer-github-link svg {
+  flex-shrink: 0;
+  opacity: 0.9;
+}
+
 .link-btn {
   margin-left: 4px;
 }
