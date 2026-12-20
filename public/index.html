@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es" data-theme="dark">
+<html lang="es" data-theme="dark" data-scene="home">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -48,40 +48,48 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Calculetra">
   <link rel="manifest" href="/manifest.json">
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1.4.4">
-  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=1.4.4">
-  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1.4.4">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1.5.0">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=1.5.0">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1.5.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Google+Sans+Code:ital,wght@0,300..700;1,300..700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=1.4.4">
+  <link rel="stylesheet" href="/styles.css?v=1.5.0">
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
 
   <header class="topbar">
     <div class="topbar-inner">
-      <div class="segmented segmented-discipline" id="discipline-dock-pill" role="tablist" aria-label="Disciplina" data-discipline="numbers">
-        <span class="segmented-thumb segmented-thumb-accent" aria-hidden="true"></span>
-        <button type="button" role="tab" id="dock-numbers" class="segmented-btn is-active" aria-selected="true" data-discipline="numbers">
-          Cifras
+      <div class="topbar-nav" id="topbar-nav">
+        <button type="button" id="btn-home" class="home-brand-btn" aria-label="Volver al inicio" title="Inicio">
+          <svg width="22" height="22" viewBox="0 0 64 64" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 21.5h10M23 16.5v10" stroke="#52D18A" stroke-width="5.2"/>
+            <path d="M37 21.5h10" stroke="#F26B74" stroke-width="5.2"/>
+            <path d="M18 48.5L23 37.5L28 48.5M19.8 45.2H26.2" stroke="#5CA4F5" stroke-width="4.8"/>
+            <path d="M38 37.5V48.5M38 37.5H43C45.1 37.5 46.2 38.6 46.2 40.2C46.2 41.7 45 42.8 43 42.8H38M38 42.8H43.6C45.8 42.8 47 44 47 45.7C47 47.4 45.8 48.5 43.6 48.5H38" stroke="#B28DFF" stroke-width="4.8"/>
+          </svg>
         </button>
-        <button type="button" role="tab" id="dock-letters" class="segmented-btn" aria-selected="false" data-discipline="letters">
-          Letras
-        </button>
-      </div>
 
-      <div class="segmented segmented-mode" role="tablist" aria-label="Modo de juego" data-active="solo">
-        <span class="segmented-thumb" aria-hidden="true"></span>
-        <button type="button" role="tab" id="tab-solo" class="segmented-btn is-active" aria-selected="true" data-mode="solo">
-          Práctica
-        </button>
-        <button type="button" role="tab" id="tab-live" class="segmented-btn" aria-selected="false" data-mode="live">
-          En directo
-        </button>
+        <div class="segmented segmented-discipline" id="discipline-dock-pill" role="tablist" aria-label="Disciplina" data-discipline="numbers">
+          <span class="segmented-thumb segmented-thumb-accent" aria-hidden="true"></span>
+          <button type="button" role="tab" id="dock-numbers" class="segmented-btn is-active" aria-selected="true" data-discipline="numbers">
+            Cifras
+          </button>
+          <button type="button" role="tab" id="dock-letters" class="segmented-btn" aria-selected="false" data-discipline="letters">
+            Letras
+          </button>
+        </div>
       </div>
 
       <div class="topbar-actions">
+        <button type="button" id="btn-mode-toggle" class="mode-pill-btn" aria-pressed="false" title="Alternar modo En directo con la tele">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="7" width="20" height="14" rx="3"/>
+            <polyline points="17 2 12 7 7 2"/>
+          </svg>
+          <span id="mode-pill-label">Directo</span>
+        </button>
         <button type="button" id="btn-sound" class="icon-btn" aria-label="Silenciar sonido" aria-pressed="true" title="Sonido activado">
           <svg class="icon-sound-on" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
@@ -112,37 +120,55 @@
   </header>
 
   <main class="shell">
-    <!-- Pantalla de inicio limpia (sin blur ni tablero falso detrás) -->
+    <!-- Escena A: Portada limpia con Aitor, David y Helena -->
     <section id="welcome-overlay" class="welcome-overlay" aria-label="Bienvenida">
       <div id="welcome-card" class="welcome-card">
-        <span class="welcome-mark" aria-hidden="true">
-          <svg width="46" height="46" viewBox="0 0 64 64" fill="none" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M18 21.5h10M23 16.5v10" stroke="#52D18A" stroke-width="4.4"/>
-            <path d="M37 21.5h10" stroke="#F26B74" stroke-width="4.4"/>
-            <path d="M18 48.5L23 37.5L28 48.5M19.8 45.2H26.2" stroke="#5CA4F5" stroke-width="4"/>
-            <path d="M38 37.5V48.5M38 37.5H43C45.1 37.5 46.2 38.6 46.2 40.2C46.2 41.7 45 42.8 43 42.8H38M38 42.8H43.6C45.8 42.8 47 44 47 45.7C47 47.4 45.8 48.5 43.6 48.5H38" stroke="#B28DFF" stroke-width="4"/>
-          </svg>
-        </span>
-        <h1 class="welcome-title">Calculetra</h1>
-        <p id="welcome-text" class="welcome-text">Tu app de Cifras y Letras para entrenar o jugar en directo desde el sofá.</p>
+        <div class="welcome-brand-row">
+          <span class="welcome-brand-badge" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 64 64" fill="none" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 21.5h10M23 16.5v10" stroke="#52D18A" stroke-width="5"/>
+              <path d="M37 21.5h10" stroke="#F26B74" stroke-width="5"/>
+              <path d="M18 48.5L23 37.5L28 48.5M19.8 45.2H26.2" stroke="#5CA4F5" stroke-width="4.6"/>
+              <path d="M38 37.5V48.5M38 37.5H43C45.1 37.5 46.2 38.6 46.2 40.2C46.2 41.7 45 42.8 43 42.8H38M38 42.8H43.6C45.8 42.8 47 44 47 45.7C47 47.4 45.8 48.5 43.6 48.5H38" stroke="#B28DFF" stroke-width="4.6"/>
+            </svg>
+          </span>
+          <h1 class="welcome-title">Calculetra</h1>
+        </div>
+
+        <div class="aitor-hero">
+          <span class="presenter-avatar is-aitor is-lg" aria-hidden="true">
+            <img src="/img/A.png?v=1.5.0" alt="" width="76" height="76">
+          </span>
+          <p id="welcome-text" class="aitor-bubble">
+            ¡Buenas! Tu app de <strong>Cifras y Letras</strong> para entrenar a tu ritmo o jugar en directo desde el sofá.
+          </p>
+        </div>
+
         <div class="welcome-actions">
           <button type="button" id="btn-welcome-numbers" class="welcome-choice-btn is-numbers">
+            <span class="presenter-avatar is-david is-md" aria-hidden="true">
+              <img src="/img/D.png?v=1.5.0" alt="" width="56" height="56">
+            </span>
             <span class="welcome-choice-title">Cifras</span>
             <span class="welcome-choice-sub">6 números · 45s</span>
           </button>
           <button type="button" id="btn-welcome-letters" class="welcome-choice-btn is-letters">
+            <span class="presenter-avatar is-helena is-md" aria-hidden="true">
+              <img src="/img/H.png?v=1.5.0" alt="" width="56" height="56">
+            </span>
             <span class="welcome-choice-title">Letras</span>
             <span class="welcome-choice-sub">10 letras · 30s</span>
           </button>
         </div>
-        <button type="button" id="btn-welcome-live" class="welcome-live-link">
-          ¿Viendo el programa? Modo En directo →
-        </button>
-      </div>
 
-      <div id="countdown-card" class="countdown-card" hidden aria-live="assertive">
-        <span class="countdown-eyebrow">¡Prepárate!</span>
-        <span id="countdown-num" class="countdown-num">3</span>
+        <button type="button" id="btn-welcome-live" class="welcome-live-pill">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="7" width="20" height="14" rx="3"/>
+            <polyline points="17 2 12 7 7 2"/>
+          </svg>
+          <span>Modo En directo · Jugar con la tele</span>
+          <span class="welcome-live-arrow" aria-hidden="true">→</span>
+        </button>
       </div>
     </section>
 
@@ -279,6 +305,22 @@
       </div>
     </section>
 
+    <!-- Escena C: Bocadillo de veredicto de David (Cifras) o Helena (Letras) al finalizar la ronda -->
+    <section id="verdict-wrapper" class="collapsible verdict-collapsible" aria-label="Veredicto del experto" aria-live="polite">
+      <div class="collapsible-inner">
+        <div id="verdict-card" class="verdict-card">
+          <span id="verdict-avatar" class="presenter-avatar is-david is-md" aria-hidden="true">
+            <img id="verdict-avatar-img" src="/img/D.png?v=1.5.0" alt="" width="52" height="52">
+          </span>
+          <div class="verdict-bubble">
+            <p id="verdict-title" class="verdict-title"></p>
+            <p id="verdict-body" class="verdict-body"></p>
+            <div id="verdict-actions" class="verdict-actions" hidden></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- Zona interactiva del tablero (se desenfoca en bienvenida / pausa en Practicar / edición en directo) -->
     <div id="play-area" class="play-area is-blurred">
       <!-- Mesa de cálculo (Cifras) -->
@@ -314,21 +356,17 @@
           <button type="button" class="op-btn" data-op="÷" aria-label="Dividir">÷</button>
         </div>
 
-        <!-- Deshacer y Reiniciar (50/50) -->
+        <!-- Deshacer y Limpiar operaciones (sin tocar el reloj) -->
         <div class="edit-group">
-          <button type="button" id="btn-undo" class="action-btn" disabled title="Deshacer (Backspace)">
+          <button type="button" id="btn-undo" class="action-btn" disabled title="Deshacer paso (Backspace)">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M9 14 4 9l5-5"/>
               <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>
             </svg>
             <span>Deshacer</span>
           </button>
-          <button type="button" id="btn-reset" class="action-btn" disabled title="Reiniciar (R)">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
-              <path d="M3 3v5h5"/>
-            </svg>
-            <span>Reiniciar</span>
+          <button type="button" id="btn-clear-ops" class="action-btn" disabled title="Limpiar cuentas (Esc)">
+            <span>Limpiar</span>
           </button>
         </div>
       </section>
@@ -383,12 +421,12 @@
         </div>
       </section>
 
-      <!-- Botones inferiores: Solución, Reiniciar (en Letras) y Nueva / Editar -->
-      <div id="bottom-actions" class="bottom-actions">
+      <!-- Barra inferior simétrica en ambos juegos: Solución · Reiniciar · Nueva/Editar -->
+      <div id="bottom-actions" class="bottom-actions is-triple">
         <button type="button" id="btn-solve" class="btn btn-outline-accent" title="Ver solución (S)">
           Solución
         </button>
-        <button type="button" id="btn-letters-reset" class="btn btn-outline-accent" hidden title="Reiniciar ronda y reloj (R)">
+        <button type="button" id="btn-round-reset" class="btn btn-outline-accent" title="Reiniciar ronda y reloj (R)">
           Reiniciar
         </button>
         <button type="button" id="btn-primary-round" class="btn btn-outline-accent is-primary-outline" title="Nueva cifra (N)">
@@ -416,7 +454,7 @@
       </a>
     </p>
     <p class="footer-version">
-      <button type="button" id="btn-version-reload" class="footer-version-btn" title="Recargar aplicación">v1.4.4 ↻</button>
+      <button type="button" id="btn-version-reload" class="footer-version-btn" title="Recargar aplicación">v1.5.0 ↻</button>
     </p>
   </footer>
 
@@ -562,7 +600,7 @@
         <div class="setting-row setting-row-divider">
           <div class="setting-info">
             <span class="setting-label">Aplicación</span>
-            <span id="settings-version-label" class="setting-desc">Versión v1.4.4</span>
+            <span id="settings-version-label" class="setting-desc">Versión v1.5.0</span>
           </div>
           <button type="button" id="btn-settings-reload" class="btn btn-soft-sm">
             Recargar app
@@ -683,6 +721,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="/app.js?v=1.4.4"></script>
+  <script type="module" src="/app.js?v=1.5.0"></script>
 </body>
 </html>
