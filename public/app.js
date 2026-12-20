@@ -84,7 +84,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.3.16';
+const APP_VERSION = '1.4.2';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -117,7 +117,8 @@ const state = {
   letterTiles: [], // { id, char, used }
   wordSlots: [], // { tileId, char }
   foundWords: [], // { word, length }
-  lockedWord: '', // palabra fijada pendiente de veredicto en modo programa real
+  lockedWord: '', // palabra registrada pendiente de veredicto en modo programa real
+  rejectedWord: null, // { word, reason } cuando la palabra registrada es rechazada
   lettersRevealed: false,
   accentArmed: false,
   hasActiveLiveLetters: false,
@@ -268,78 +269,74 @@ const dom = {
 };
 
 /* ==========================================================================
-   Safari & iOS-proof Audio Engine (Preloaded Pre-baked WAV Tracks)
+   Zero-Latency Web Audio SFX Engine (AudioContext + Pre-built AudioBuffers)
    ========================================================================== */
 
-const SAMPLE_RATE = 22050;
-const wavCache = new Map();
-let sharedAudio = null;
-let sharedAudioUnlocked = false;
-let activeTrack = null; // 'countdown' | 'final10' | 'preview' | 'sfx' | null
-let audioPlayGen = 0;
+let audioCtx = null;
+const bufferCache = new Map();
+let previewNodes = [];
 
-function getSilentWavUrl() {
-  if (!wavCache.has('silent')) {
-    wavCache.set('silent', encodeWavBlobUrl(new Float32Array(256)));
+if (typeof navigator !== 'undefined' && navigator.audioSession) {
+  try {
+    navigator.audioSession.type = 'ambient';
+  } catch {
+    // Ignore
   }
-  return wavCache.get('silent');
 }
 
-function getSharedAudio() {
-  if (!sharedAudio) {
-    sharedAudio = new Audio();
-    sharedAudio.playsInline = true;
-    sharedAudio.preload = 'auto';
-    sharedAudio.addEventListener('ended', () => {
-      activeTrack = null;
-    });
-  }
-  return sharedAudio;
+function getAudioSampleRate() {
+  return audioCtx?.sampleRate || 44100;
 }
 
-function encodeWavBlobUrl(samples) {
-  const numSamples = samples.length;
-  const buffer = new ArrayBuffer(44 + numSamples * 2);
-  const view = new DataView(buffer);
-
-  const writeStr = (offset, str) => {
-    for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
-  };
-
-  writeStr(0, 'RIFF');
-  view.setUint32(4, 36 + numSamples * 2, true);
-  writeStr(8, 'WAVE');
-  writeStr(12, 'fmt ');
-  view.setUint32(16, 16, true); // PCM chunk size
-  view.setUint16(20, 1, true); // PCM format
-  view.setUint16(22, 1, true); // mono
-  view.setUint32(24, SAMPLE_RATE, true);
-  view.setUint32(28, SAMPLE_RATE * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  writeStr(36, 'data');
-  view.setUint32(40, numSamples * 2, true);
-
-  let offset = 44;
-  for (let i = 0; i < numSamples; i++) {
-    const s = Math.max(-1, Math.min(1, samples[i]));
-    view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
-    offset += 2;
+function ensureAudio(force = false) {
+  if (!state.soundEnabled && !force) return null;
+  try {
+    if (navigator.audioSession && navigator.audioSession.type !== 'ambient') {
+      navigator.audioSession.type = 'ambient';
+    }
+  } catch {
+    // Ignore on browsers without navigator.audioSession
   }
 
-  return URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+
+    if (!audioCtx) {
+      audioCtx = new AudioCtx();
+    }
+
+    if (audioCtx.state === 'suspended' || audioCtx.state === 'interrupted') {
+      audioCtx.resume().catch(() => {});
+    }
+
+    // Play a 1-sample silent buffer once to fully unlock WebKit hardware audio graph
+    if (!audioCtx._unlocked) {
+      const silent = audioCtx.createBuffer(1, 1, audioCtx.sampleRate);
+      const src = audioCtx.createBufferSource();
+      src.buffer = silent;
+      src.connect(audioCtx.destination);
+      src.start(0);
+      audioCtx._unlocked = true;
+    }
+
+    return audioCtx;
+  } catch {
+    return null;
+  }
 }
 
 function synthTone({ duration, freqStart, freqEnd = freqStart, wave = 'sine', volume = 0.35, attack = 0.005 }) {
-  const count = Math.floor(SAMPLE_RATE * duration);
+  const sr = getAudioSampleRate();
+  const count = Math.max(1, Math.floor(sr * duration));
   const out = new Float32Array(count);
   let phase = 0;
 
   for (let i = 0; i < count; i++) {
-    const t = i / SAMPLE_RATE;
+    const t = i / sr;
     const progress = i / count;
     const freq = freqStart * Math.pow(freqEnd / freqStart, progress);
-    phase += (2 * Math.PI * freq) / SAMPLE_RATE;
+    phase += (2 * Math.PI * freq) / sr;
 
     let sample = 0;
     if (wave === 'square') {
@@ -358,10 +355,11 @@ function synthTone({ duration, freqStart, freqEnd = freqStart, wave = 'sine', vo
 }
 
 function mixSegments(totalDuration, segments) {
-  const total = Math.floor(SAMPLE_RATE * totalDuration);
+  const sr = getAudioSampleRate();
+  const total = Math.max(1, Math.floor(sr * totalDuration));
   const out = new Float32Array(total);
   for (const seg of segments) {
-    const startIdx = Math.floor((seg.delay || 0) * SAMPLE_RATE);
+    const startIdx = Math.floor((seg.delay || 0) * sr);
     const data = synthTone(seg);
     for (let i = 0; i < data.length && startIdx + i < total; i++) {
       out[startIdx + i] += data[i];
@@ -370,11 +368,37 @@ function mixSegments(totalDuration, segments) {
   return out;
 }
 
-function getSoundUrl(key, builder) {
-  if (!wavCache.has(key)) {
-    wavCache.set(key, encodeWavBlobUrl(builder()));
+function getAudioBuffer(ctx, key, builder) {
+  const fullKey = `${ctx.sampleRate}:${key}`;
+  if (!bufferCache.has(fullKey)) {
+    const samples = builder();
+    const buf = ctx.createBuffer(1, samples.length, ctx.sampleRate);
+    buf.copyToChannel(samples, 0);
+    bufferCache.set(fullKey, buf);
   }
-  return wavCache.get(key);
+  return bufferCache.get(fullKey);
+}
+
+function playSfx(key, builder, { force = false, delaySec = 0 } = {}) {
+  if (!state.soundEnabled && !force) return null;
+  const ctx = ensureAudio(force);
+  if (!ctx) return null;
+  try {
+    if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
+      ctx.resume().catch(() => {});
+    }
+    const buf = getAudioBuffer(ctx, key, builder);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.85;
+    src.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(delaySec > 0 ? ctx.currentTime + delaySec : 0);
+    return src;
+  } catch {
+    return null;
+  }
 }
 
 function buildTickSegments(profile, secondsLeft, baseDelay = 0) {
@@ -458,25 +482,6 @@ function buildTimeUpSegment(baseDelay = 0) {
   };
 }
 
-function buildCountdownFullSamples() {
-  // Sample-exact 3-2-1-GO track: zero JS/AVFoundation jitter between beats
-  return mixSegments(3.32, [
-    { delay: 0.0, duration: 0.13, freqStart: 587.33, wave: 'sine', volume: 0.32, attack: 0.006 },
-    { delay: 1.0, duration: 0.13, freqStart: 587.33, wave: 'sine', volume: 0.32, attack: 0.006 },
-    { delay: 2.0, duration: 0.13, freqStart: 587.33, wave: 'sine', volume: 0.32, attack: 0.006 },
-    { delay: 3.0, duration: 0.24, freqStart: 987.77, wave: 'sine', volume: 0.42, attack: 0.006 },
-  ]);
-}
-
-function buildTimedSequenceSamples(profile, startSeconds) {
-  const segs = [];
-  for (let i = 0; i < startSeconds; i++) {
-    segs.push(...buildTickSegments(profile, startSeconds - i, i));
-  }
-  segs.push(buildTimeUpSegment(startSeconds));
-  return mixSegments(startSeconds + 0.5, segs);
-}
-
 function buildExactSamples() {
   return mixSegments(0.48, [
     { delay: 0, duration: 0.26, freqStart: 523.25, wave: 'sine', volume: 0.32 },
@@ -485,100 +490,69 @@ function buildExactSamples() {
   ]);
 }
 
-function preloadAudioAssets(profile = state.soundProfile) {
-  getSilentWavUrl();
-  getSoundUrl('countdown:full', buildCountdownFullSamples);
-  getSoundUrl('timeup', () => synthTone(buildTimeUpSegment(0)));
-  getSoundUrl('exact', buildExactSamples);
-  getSoundUrl(`final10:${profile}`, () => buildTimedSequenceSamples(profile, 10));
-  getSoundUrl(`preview:${profile}`, () => buildTimedSequenceSamples(profile, 5));
+function buildFanfareSamples() {
+  // Joyful 8-bit NES/Game Boy chiptune victory fanfare (square lead + triangle bass)
+  return mixSegments(0.92, [
+    { delay: 0.0, duration: 0.085, freqStart: 523.25, wave: 'square', volume: 0.16, attack: 0.003 },
+    { delay: 0.085, duration: 0.085, freqStart: 659.25, wave: 'square', volume: 0.16, attack: 0.003 },
+    { delay: 0.17, duration: 0.085, freqStart: 783.99, wave: 'square', volume: 0.17, attack: 0.003 },
+    { delay: 0.255, duration: 0.14, freqStart: 1046.5, wave: 'square', volume: 0.19, attack: 0.003 },
+    { delay: 0.405, duration: 0.085, freqStart: 783.99, wave: 'square', volume: 0.16, attack: 0.003 },
+    { delay: 0.495, duration: 0.38, freqStart: 1046.5, wave: 'square', volume: 0.2, attack: 0.004 },
+    { delay: 0.495, duration: 0.36, freqStart: 659.25, wave: 'square', volume: 0.1, attack: 0.004 },
+    { delay: 0.0, duration: 0.24, freqStart: 261.63, wave: 'triangle', volume: 0.2, attack: 0.004 },
+    { delay: 0.255, duration: 0.14, freqStart: 329.63, wave: 'triangle', volume: 0.2, attack: 0.004 },
+    { delay: 0.495, duration: 0.38, freqStart: 261.63, wave: 'triangle', volume: 0.24, attack: 0.005 },
+  ]);
 }
 
-function stopTrack(trackName = null) {
-  if (!sharedAudio) return;
-  if (trackName !== null && activeTrack !== trackName) return;
-  audioPlayGen++;
-  activeTrack = null;
-  try {
-    sharedAudio.pause();
-  } catch {
-    // Ignore
-  }
+function preloadAudioAssets() {
+  // AudioBuffers are created on demand in < 1ms once AudioContext is unlocked on first user gesture
 }
 
-function playTrack(trackName, key, builder, { force = false, startAt = 0 } = {}) {
-  if (!state.soundEnabled && !force) return null;
-  try {
-    const url = getSoundUrl(key, builder);
-    const player = getSharedAudio();
-    const gen = ++audioPlayGen;
-    activeTrack = trackName;
-
-    const srcChanged = player.src !== url;
-    player.pause();
-    if (srcChanged) {
-      player.src = url;
-    }
-
-    const seek = () => {
-      if (gen !== audioPlayGen) return;
-      try {
-        player.currentTime = startAt;
-      } catch {
-        // Ignore if not seekable yet
-      }
-    };
-
-    if (startAt > 0 && srcChanged && player.readyState < 1) {
-      player.addEventListener('loadedmetadata', seek, { once: true });
-    } else {
-      seek();
-    }
-
-    player.volume = 0.85;
-    const promise = player.play();
-    if (promise && typeof promise.then === 'function') {
-      promise
-        .then(() => {
-          sharedAudioUnlocked = true;
-        })
-        .catch(() => {
-          if (gen === audioPlayGen) activeTrack = null;
-        });
-    } else {
-      sharedAudioUnlocked = true;
-    }
-    return promise;
-  } catch {
-    activeTrack = null;
-    return null;
-  }
+function stopTrack() {
+  stopSoundPreview();
 }
 
-function ensureAudio() {
-  // Unlock the single persistent HTMLAudioElement inside a real user gesture
-  // without interrupting any track that is already playing.
-  if (sharedAudioUnlocked || activeTrack !== null) return;
-  try {
-    const player = getSharedAudio();
-    const gen = ++audioPlayGen;
-    player.src = getSilentWavUrl();
-    player.volume = 0.01;
-    const p = player.play();
-    if (p && typeof p.then === 'function') {
-      p.then(() => {
-        if (gen !== audioPlayGen) return;
-        player.pause();
-        player.currentTime = 0;
-        player.volume = 0.85;
-        sharedAudioUnlocked = true;
-      }).catch(() => {});
-    } else {
-      sharedAudioUnlocked = true;
-    }
-  } catch {
-    // Ignore
-  }
+function playDealPop(index, total) {
+  const popFreqs = [523.25, 554.37, 587.33, 622.25, 659.25, 698.46];
+  const f = total === 6 ? popFreqs[index % popFreqs.length] : index % 2 === 0 ? 587.33 : 659.25;
+  playSfx(`pop:${total}:${index % 6}`, () =>
+    synthTone({
+      duration: 0.075,
+      freqStart: f,
+      freqEnd: f * 1.1,
+      wave: 'triangle',
+      volume: 0.3,
+      attack: 0.003,
+    })
+  );
+}
+
+function playRouletteTick(step) {
+  const bucket = Math.min(10, step);
+  playSfx(`roul:${bucket}`, () =>
+    synthTone({
+      duration: 0.032,
+      freqStart: 820 + bucket * 24,
+      freqEnd: 620,
+      wave: 'sine',
+      volume: 0.18,
+      attack: 0.002,
+    })
+  );
+}
+
+function playGoChime() {
+  playSfx('go', () =>
+    synthTone({
+      duration: 0.26,
+      freqStart: 987.77,
+      wave: 'sine',
+      volume: 0.42,
+      attack: 0.005,
+    })
+  );
 }
 
 function playTick(secondsLeft, profileOverride = null, force = false) {
@@ -586,49 +560,50 @@ function playTick(secondsLeft, profileOverride = null, force = false) {
   const isTic = secondsLeft % 2 === 0;
   const isFinalThree = secondsLeft <= 3;
   const key = `tick:${profile}:${isTic ? 1 : 0}:${isFinalThree ? 1 : 0}`;
-  playTrack(
-    'sfx',
+  playSfx(
     key,
     () => mixSegments(isFinalThree ? 0.21 : 0.09, buildTickSegments(profile, secondsLeft, 0)),
     { force }
   );
 }
 
-function playCountdownTrack() {
-  return playTrack('countdown', 'countdown:full', buildCountdownFullSamples);
-}
-
-function playFinal10Track(secondsLeft = 10) {
-  const profile = state.soundProfile;
-  const clamped = Math.max(1, Math.min(10, secondsLeft));
-  const offset = 10 - clamped;
-  return playTrack(
-    'final10',
-    `final10:${profile}`,
-    () => buildTimedSequenceSamples(profile, 10),
-    { startAt: offset }
-  );
-}
-
 function stopSoundPreview() {
-  stopTrack('preview');
+  for (const node of previewNodes) {
+    try {
+      node.stop();
+    } catch {
+      // Ignore already stopped
+    }
+  }
+  previewNodes = [];
 }
 
 function previewSoundProfile(profile) {
-  playTrack(
-    'preview',
-    `preview:${profile}`,
-    () => buildTimedSequenceSamples(profile, 5),
-    { force: true }
-  );
+  stopSoundPreview();
+  const sequence = [5, 4, 3, 2, 1, 0];
+  sequence.forEach((sec, idx) => {
+    const node =
+      sec > 0
+        ? playSfx(
+            `tick:${profile}:${sec % 2 === 0 ? 1 : 0}:${sec <= 3 ? 1 : 0}`,
+            () => mixSegments(sec <= 3 ? 0.21 : 0.09, buildTickSegments(profile, sec, 0)),
+            { force: true, delaySec: idx }
+          )
+        : playSfx('timeup', () => synthTone(buildTimeUpSegment(0)), { force: true, delaySec: idx });
+    if (node) previewNodes.push(node);
+  });
 }
 
 function playTimeUp(force = false) {
-  playTrack('sfx', 'timeup', () => synthTone(buildTimeUpSegment(0)), { force });
+  playSfx('timeup', () => synthTone(buildTimeUpSegment(0)), { force });
 }
 
 function playExactChime() {
-  playTrack('sfx', 'exact', buildExactSamples);
+  playSfx('exact', buildExactSamples);
+}
+
+function playFanfare() {
+  playSfx('fanfare', buildFanfareSamples);
 }
 
 function syncSoundUI() {
@@ -643,14 +618,10 @@ function toggleSound() {
   localStorage.setItem('calc-cifras-sound', String(state.soundEnabled));
   syncSoundUI();
   if (!state.soundEnabled) {
-    stopTrack();
+    stopSoundPreview();
     return;
   }
-  if (state.phase === 'playing' && state.timerRunning && state.timeLeft <= 10 && state.timeLeft > 0) {
-    playFinal10Track(state.timeLeft);
-  } else {
-    playTick(10);
-  }
+  playTick(10);
 }
 
 /* ==========================================================================
@@ -904,81 +875,151 @@ function launchConfetti() {
 }
 
 function startReadyCountdown() {
-  if (state.phase === 'countdown') return;
+  if (state.phase === 'dealing') return;
   hideExactCelebration();
   cancelCountdown();
   stopTimer();
-  if (state.discipline === 'letters') {
-    ensureLettersDictionary();
-  }
   window.scrollTo({ top: 0, behavior: 'smooth' });
-  state.phase = 'countdown';
-  syncPhaseUI();
-
-  // Start single pre-baked 3-2-1-GO WAV synchronously inside the user gesture
-  // so the hardware audio DAC clock drives all 4 beats with zero jitter.
-  playCountdownTrack();
 
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  const animateNumber = () => {
-    if (reducedMotion || !dom.countdownNum.animate) return;
-    dom.countdownNum.getAnimations?.().forEach((a) => a.cancel());
-    dom.countdownNum.animate(
-      [
-        { transform: 'scale(0.76)', opacity: 0.2 },
-        { transform: 'scale(1.06)', opacity: 1, offset: 0.55 },
-        { transform: 'scale(1)', opacity: 1 },
-      ],
-      { duration: 480, easing: 'cubic-bezier(0.32, 1.25, 0.52, 1)', fill: 'forwards' }
-    );
-  };
-
-  let lastShownNum = 3;
-  dom.countdownNum.textContent = '3';
-  animateNumber();
-
-  let fallbackStart = performance.now();
-
-  const tickCountdown = () => {
-    if (state.phase !== 'countdown') return;
-
-    let elapsedSec;
-    if (
-      state.soundEnabled &&
-      activeTrack === 'countdown' &&
-      sharedAudio &&
-      !sharedAudio.paused &&
-      sharedAudio.currentTime > 0
-    ) {
-      elapsedSec = sharedAudio.currentTime;
-      // Keep fallback clock aligned in case user mutes mid-countdown
-      fallbackStart = performance.now() - elapsedSec * 1000;
+  if (reducedMotion) {
+    if (state.discipline === 'letters') {
+      startSoloLettersRound();
     } else {
-      elapsedSec = (performance.now() - fallbackStart) / 1000;
+      startSoloRound();
+    }
+    return;
+  }
+
+  if (state.discipline === 'letters') {
+    startSoloLettersDeal();
+  } else {
+    startSoloNumbersDeal();
+  }
+}
+
+function startSoloNumbersDeal() {
+  ensureAudio();
+  const numbers = drawSixTiles();
+  const target = generateTarget();
+  loadBoard(target, numbers, { phase: 'dealing', startTimer: false });
+  dom.targetDisplay.textContent = '---';
+  dom.targetDisplay.classList.remove('is-roulette', 'is-roulette-lock');
+
+  const tileBtns = Array.from(dom.baseTiles.querySelectorAll('.tile-btn'));
+  for (const btn of tileBtns) {
+    btn.classList.add('is-deal-hidden');
+    btn.classList.remove('is-deal-pop');
+  }
+
+  const STEP_MS = 280;
+  const ROULETTE_START_MS = 6 * STEP_MS + 180;
+  const ROULETTE_DURATION_MS = 950;
+  const LOCK_AT_MS = ROULETTE_START_MS + ROULETTE_DURATION_MS;
+
+  const t0 = performance.now();
+  let revealedCount = 0;
+  let rouletteStep = 0;
+  let lastRouletteAt = 0;
+
+  const tickDeal = () => {
+    if (state.phase !== 'dealing' || state.discipline !== 'numbers') return;
+    const elapsed = performance.now() - t0;
+
+    // Reveal each tile AND fire its zero-latency Web Audio pop on the exact same frame
+    while (revealedCount < tileBtns.length && elapsed >= revealedCount * STEP_MS) {
+      const btn = tileBtns[revealedCount];
+      btn.classList.remove('is-deal-hidden');
+      btn.classList.add('is-deal-pop');
+      playDealPop(revealedCount, 6);
+      revealedCount++;
     }
 
-    if (elapsedSec >= 3.0) {
-      // Do NOT stop countdown audio here so the '¡Ya!' beep at 3.000s rings out cleanly
+    // Target roulette with ease-out deceleration + exact per-tick sound
+    if (elapsed >= ROULETTE_START_MS && elapsed < LOCK_AT_MS) {
+      dom.targetDisplay.classList.add('is-roulette');
+      const progress = (elapsed - ROULETTE_START_MS) / ROULETTE_DURATION_MS;
+      const stepInterval = 40 + progress * progress * 115;
+      if (elapsed - lastRouletteAt >= stepInterval) {
+        lastRouletteAt = elapsed;
+        dom.targetDisplay.textContent = String(Math.floor(Math.random() * 899) + 101);
+        playRouletteTick(rouletteStep++);
+      }
+    }
+
+    // Lock target, play GO chime, and start 45s timer
+    if (elapsed >= LOCK_AT_MS) {
+      for (const btn of tileBtns) btn.classList.remove('is-deal-hidden');
+      dom.targetDisplay.classList.remove('is-roulette');
+      dom.targetDisplay.textContent = String(target);
+      dom.targetDisplay.classList.remove('is-roulette-lock');
+      void dom.targetDisplay.offsetWidth;
+      dom.targetDisplay.classList.add('is-roulette-lock');
+      playGoChime();
       cancelCountdown({ stopAudio: false });
-      if (state.discipline === 'letters') {
-        startSoloLettersRound();
-      } else {
-        startSoloRound();
+      state.phase = 'playing';
+      syncPhaseUI();
+      syncUI();
+      if (state.timerEnabled) {
+        startTimer();
       }
       return;
     }
 
-    const expectedNum = elapsedSec >= 2.0 ? 1 : elapsedSec >= 1.0 ? 2 : 3;
-    if (expectedNum !== lastShownNum) {
-      lastShownNum = expectedNum;
-      dom.countdownNum.textContent = String(expectedNum);
-      animateNumber();
-    }
-
-    state.countdownTimer = requestAnimationFrame(tickCountdown);
+    state.countdownTimer = requestAnimationFrame(tickDeal);
   };
 
-  state.countdownTimer = requestAnimationFrame(tickCountdown);
+  state.countdownTimer = requestAnimationFrame(tickDeal);
+}
+
+function startSoloLettersDeal() {
+  ensureAudio();
+  ensureLettersDictionary();
+  const letters = drawTenLetters(state.vowelCount);
+  loadLettersBoard(letters, { phase: 'dealing', startTimer: false });
+
+  const tileBtns = Array.from(dom.letterTiles.querySelectorAll('.letter-tile'));
+  for (const btn of tileBtns) {
+    btn.classList.add('is-deal-hidden');
+    btn.classList.remove('is-deal-pop');
+  }
+
+  const STEP_MS = 800;
+  const START_AT_MS = 9 * STEP_MS + 650;
+  const t0 = performance.now();
+  let revealedCount = 0;
+
+  const tickDeal = () => {
+    if (state.phase !== 'dealing' || state.discipline !== 'letters') return;
+    const elapsed = performance.now() - t0;
+
+    // Reveal each letter AND fire its zero-latency Web Audio pop on the exact same frame
+    while (revealedCount < tileBtns.length && elapsed >= revealedCount * STEP_MS) {
+      const btn = tileBtns[revealedCount];
+      btn.classList.remove('is-deal-hidden');
+      btn.classList.add('is-deal-pop');
+      playDealPop(revealedCount, 10);
+      revealedCount++;
+    }
+
+    // Play GO chime and start 30s timer
+    if (elapsed >= START_AT_MS) {
+      for (const btn of tileBtns) btn.classList.remove('is-deal-hidden');
+      playGoChime();
+      cancelCountdown({ stopAudio: false });
+      state.phase = 'playing';
+      syncPhaseUI();
+      syncLettersUI();
+      if (state.timerEnabled) {
+        startTimer();
+      }
+      return;
+    }
+
+    state.countdownTimer = requestAnimationFrame(tickDeal);
+  };
+
+  state.countdownTimer = requestAnimationFrame(tickDeal);
 }
 
 function prepareWelcomeLettersBoard() {
@@ -1011,6 +1052,7 @@ function loadLettersBoard(letters, { phase = 'playing', startTimer = true } = {}
   state.wordSlots = [];
   state.foundWords = [];
   state.lockedWord = '';
+  state.rejectedWord = null;
   state.lettersRevealed = false;
   state.accentArmed = false;
   state.exactReached = false;
@@ -1067,13 +1109,35 @@ function handleWordSlotClick(slotIndex) {
   if (!slot) return;
   clearWordFeedback();
 
-  if (isAccentableVowel(slot.char)) {
+  // If ´ Tilde is armed and the tapped slot is a vowel, toggle its accent
+  if (state.accentArmed && isAccentableVowel(slot.char)) {
     slot.char = toggleVowelAccent(slot.char);
+    state.accentArmed = false;
     renderWordSlots();
     syncLettersUI();
-  } else if (slotIndex === state.wordSlots.length - 1) {
-    removeLastLetter();
+    return;
   }
+
+  // Default consistent rule: tapping any placed letter removes it and returns it to the rack
+  state.accentArmed = false;
+  const [removed] = state.wordSlots.splice(slotIndex, 1);
+  if (removed) {
+    const tile = state.letterTiles.find((t) => t.id === removed.tileId);
+    if (tile) tile.used = false;
+  }
+  renderWordSlots();
+  syncLettersUI();
+}
+
+function toggleWordSlotAccent(slotIndex) {
+  if (state.phase !== 'playing' || state.discipline !== 'letters') return;
+  const slot = state.wordSlots[slotIndex];
+  if (!slot || !isAccentableVowel(slot.char)) return;
+  clearWordFeedback();
+  slot.char = toggleVowelAccent(slot.char);
+  state.accentArmed = false;
+  renderWordSlots();
+  syncLettersUI();
 }
 
 function handleAccentButton() {
@@ -1129,6 +1193,7 @@ function resetLettersRound() {
   state.wordSlots = [];
   state.foundWords = [];
   state.lockedWord = '';
+  state.rejectedWord = null;
   state.lettersRevealed = false;
   renderWordSlots();
   renderFoundWords();
@@ -1156,34 +1221,72 @@ function renderWordSlots() {
     if (vowel) btn.classList.add('is-vowel');
     if (/[ÁÉÍÓÚÜ]/.test(slot.char)) btn.classList.add('has-accent');
     btn.textContent = slot.char;
-    btn.title = vowel ? 'Toca para poner o quitar tilde' : 'Letra';
-    btn.addEventListener('click', () => handleWordSlotClick(idx));
+    btn.title = vowel ? 'Toca para quitar · mantén pulsado para tilde' : 'Toca para quitar';
+
+    let holdTimer = null;
+    let didLongPress = false;
+
+    if (vowel) {
+      btn.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        didLongPress = false;
+        clearTimeout(holdTimer);
+        holdTimer = setTimeout(() => {
+          didLongPress = true;
+          toggleWordSlotAccent(idx);
+        }, 350);
+      });
+      const cancelHold = () => {
+        clearTimeout(holdTimer);
+        holdTimer = null;
+      };
+      btn.addEventListener('pointerup', cancelHold);
+      btn.addEventListener('pointerleave', cancelHold);
+      btn.addEventListener('pointercancel', cancelHold);
+      btn.addEventListener('contextmenu', (e) => e.preventDefault());
+    }
+
+    btn.addEventListener('click', () => {
+      if (didLongPress) {
+        didLongPress = false;
+        return;
+      }
+      handleWordSlotClick(idx);
+    });
     dom.wordSlots.appendChild(btn);
   });
 }
 
-function showWordFeedback(msg, isOk = false) {
+function showWordFeedback(msg, isOk = false, { persist = false } = {}) {
   dom.wordFeedback.textContent = msg;
   dom.wordFeedback.classList.toggle('is-ok', isOk);
   dom.wordBar.classList.remove('is-error', 'is-valid');
+  dom.wordBar.classList.toggle('has-feedback-only', state.wordSlots.length === 0 && Boolean(msg));
   void dom.wordBar.offsetWidth;
   dom.wordBar.classList.add(isOk ? 'is-valid' : 'is-error');
   clearTimeout(state.wordFeedbackTimeout);
-  state.wordFeedbackTimeout = setTimeout(clearWordFeedback, 2400);
+  if (!persist) {
+    state.wordFeedbackTimeout = setTimeout(clearWordFeedback, 2400);
+  }
 }
 
 function clearWordFeedback() {
+  clearTimeout(state.wordFeedbackTimeout);
   dom.wordFeedback.textContent = '';
   dom.wordFeedback.classList.remove('is-ok');
-  dom.wordBar.classList.remove('is-error', 'is-valid');
+  dom.wordBar.classList.remove('is-error', 'is-valid', 'has-feedback-only');
+}
+
+function getMaxPossibleLetterLength() {
+  const rack = state.letterTiles.map((t) => t.char);
+  if (rack.length === 0 || !isDictionaryLoaded()) return 0;
+  return solveLetters(rack, 1).bestLength || 0;
 }
 
 function celebrateIfMaxLetters(canonical) {
-  const rack = state.letterTiles.map((t) => t.char);
-  if (rack.length === 0 || !isDictionaryLoaded()) return false;
-  const best = solveLetters(rack, 1);
-  if (best.bestLength > 0 && canonical.length >= best.bestLength) {
-    playExactChime();
+  const maxLen = getMaxPossibleLetterLength();
+  if (maxLen > 0 && canonical.length >= maxLen) {
+    playFanfare();
     launchConfetti();
     showExactCelebration(
       canonical.toUpperCase(),
@@ -1194,6 +1297,39 @@ function celebrateIfMaxLetters(canonical) {
     return true;
   }
   return false;
+}
+
+async function announceLettersMaxOnTimeUp() {
+  if (state.discipline !== 'letters') return;
+  if (!isDictionaryLoaded()) {
+    try {
+      await loadDictionary(`/words-es.txt?v=${APP_VERSION}`);
+    } catch {
+      return;
+    }
+  }
+  if (state.discipline !== 'letters') return;
+  const maxLen = getMaxPossibleLetterLength();
+  if (maxLen <= 0) return;
+
+  if (state.foundWords.length > 0) {
+    const best = state.foundWords.reduce(
+      (acc, cur) => (cur.length > acc.length ? cur : acc),
+      state.foundWords[0]
+    );
+    const diff = maxLen - best.length;
+    if (diff <= 0) {
+      showWordFeedback(`¡Alcanzaste el máximo posible (${maxLen} letras)!`, true, { persist: true });
+    } else {
+      showWordFeedback(
+        `Mejor: ${best.word.toUpperCase()} (${best.length}) · máx. posible: ${maxLen} (a ${diff})`,
+        true,
+        { persist: true }
+      );
+    }
+  } else {
+    showWordFeedback(`Sin palabra registrada · máx. posible: ${maxLen} letras`, false, { persist: true });
+  }
 }
 
 async function evaluateDeferredWord(wordToCheck) {
@@ -1213,18 +1349,26 @@ async function evaluateDeferredWord(wordToCheck) {
   state.lettersRevealed = true;
   stopTimer();
 
+  const maxLen = getMaxPossibleLetterLength();
+  const maxSuffix = maxLen > 0 ? ` · máx. posible: ${maxLen}` : '';
   const check = validateWord(rawWord, { requireAccents: state.requireAccents });
 
   if (!check.valid) {
+    state.rejectedWord = { word: rawWord.toUpperCase(), reason: check.reason };
     if (check.reason === 'accent') {
-      showWordFeedback(`Rechazada por tilde · era «${check.suggestion.toUpperCase()}»`);
+      showWordFeedback(`Rechazada por tilde · era «${check.suggestion.toUpperCase()}»${maxSuffix}`, false, {
+        persist: true,
+      });
     } else {
-      showWordFeedback(`«${rawWord.toUpperCase()}» no está en el diccionario`);
+      showWordFeedback(`«${rawWord.toUpperCase()}» no está en el diccionario${maxSuffix}`, false, {
+        persist: true,
+      });
     }
     syncLettersUI();
     return;
   }
 
+  state.rejectedWord = null;
   const canonical = check.canonical;
   state.foundWords = [{ word: canonical, length: canonical.length }];
   renderFoundWords();
@@ -1232,8 +1376,18 @@ async function evaluateDeferredWord(wordToCheck) {
   const isMax = celebrateIfMaxLetters(canonical);
   if (!isMax) playExactChime();
 
-  const note = canonical.length < 5 ? ' (en el programa puntúa desde 5)' : '';
-  showWordFeedback(`¡Válida! ${canonical.toUpperCase()} · ${canonical.length} letras${note}`, true);
+  const diff = maxLen > 0 ? maxLen - canonical.length : 0;
+  let extra = '';
+  if (maxLen > 0 && diff > 0) {
+    extra = ` · máx. ${maxLen} (a ${diff})`;
+  } else if (maxLen > 0 && diff <= 0) {
+    extra = ' · ¡máximo posible!';
+  } else if (canonical.length < 5) {
+    extra = ' (en el programa puntúa desde 5)';
+  }
+  showWordFeedback(`¡Válida! ${canonical.toUpperCase()} · ${canonical.length} letras${extra}`, true, {
+    persist: true,
+  });
   syncLettersUI();
 }
 
@@ -1244,18 +1398,21 @@ async function submitCurrentWord() {
 
   // Modo programa real (sin validar sobre la marcha)
   if (!state.liveValidateWords) {
-    // Si el reloj ya terminó o está desactivado, comprobar directamente
-    if (!state.timerEnabled || state.timeLeft === 0) {
-      const candidate = currentRaw.length >= 2 ? currentRaw : state.lockedWord;
-      if (candidate.length >= 2) {
-        await evaluateDeferredWord(candidate);
+    // Si el temporizador está desactivado (∞), evaluar directamente al registrar
+    if (!state.timerEnabled) {
+      if (currentRaw.length >= 2) {
+        await evaluateDeferredWord(currentRaw);
       }
       return;
     }
 
-    // Si hay una palabra nueva en las casillas -> fijarla sin revelar validez
+    // Si el reloj ya terminó (0s), la ronda ha acabado (no se puede comprobar a posteriori)
+    if (state.timeLeft === 0) return;
+
+    // Registrar palabra durante los 30s sin revelar validez hasta que acabe el tiempo
     if (currentRaw.length >= 2) {
       state.lockedWord = currentRaw;
+      state.rejectedWord = null;
       state.lettersRevealed = false;
       // Limpiar casillas para que puedas seguir pensando otra más larga si quieres
       for (const slot of state.wordSlots) {
@@ -1265,14 +1422,8 @@ async function submitCurrentWord() {
       state.wordSlots = [];
       state.accentArmed = false;
       renderWordSlots();
-      showWordFeedback(`Fijada: ${currentRaw.toUpperCase()} (${currentRaw.length}) — se validará al acabar`, true);
+      showWordFeedback(`Registrada: ${currentRaw.toUpperCase()} (${currentRaw.length}) — se validará al acabar`, true);
       syncLettersUI();
-      return;
-    }
-
-    // Si ya tenías palabra fijada y pulsas el botón con las casillas vacías -> revelar ya
-    if (state.lockedWord) {
-      await evaluateDeferredWord(state.lockedWord);
     }
     return;
   }
@@ -1364,18 +1515,16 @@ function syncLettersUI() {
   dom.btnLetterBackspace.disabled = state.wordSlots.length === 0;
   dom.btnLetterClear.disabled = state.wordSlots.length === 0;
 
-  if (state.liveValidateWords || !state.timerEnabled || state.timeLeft === 0) {
-    dom.btnLetterSubmit.textContent = 'Comprobar palabra';
-    dom.btnLetterSubmit.disabled = state.wordSlots.length < 2 && !state.lockedWord;
-  } else if (state.wordSlots.length >= 2) {
-    dom.btnLetterSubmit.textContent = state.lockedWord ? 'Cambiar palabra fijada' : 'Fijar palabra';
-    dom.btnLetterSubmit.disabled = false;
-  } else if (state.lockedWord) {
-    dom.btnLetterSubmit.textContent = `Comprobar «${state.lockedWord.toUpperCase()}»`;
-    dom.btnLetterSubmit.disabled = false;
-  } else {
-    dom.btnLetterSubmit.textContent = 'Fijar palabra';
+  const roundEnded = state.timerEnabled && state.timeLeft === 0;
+  if (state.phase === 'dealing' || roundEnded) {
+    dom.btnLetterSubmit.textContent = 'Registrar palabra';
     dom.btnLetterSubmit.disabled = true;
+  } else if (state.liveValidateWords || !state.timerEnabled) {
+    dom.btnLetterSubmit.textContent = 'Registrar palabra';
+    dom.btnLetterSubmit.disabled = state.wordSlots.length < 2;
+  } else {
+    dom.btnLetterSubmit.textContent = state.lockedWord ? 'Registrar nueva palabra' : 'Registrar palabra';
+    dom.btnLetterSubmit.disabled = state.wordSlots.length < 2;
   }
 
   updateBestStatus();
@@ -1512,7 +1661,12 @@ function syncPhaseUI() {
   }
 
   // Bottom actions bar: show Reiniciar between Solución and Nueva in Letters
+  // Disable Nueva / Solución / Reiniciar while the deal animation is running
+  const isDealing = state.phase === 'dealing';
   dom.btnLettersReset.hidden = !isLetters;
+  dom.btnLettersReset.disabled = isDealing;
+  dom.btnSolve.disabled = isDealing;
+  dom.btnPrimaryRound.disabled = isDealing;
   dom.bottomActions.classList.toggle('is-triple', isLetters);
 
   // Bottom right button label
@@ -1538,7 +1692,7 @@ function handleCircleClick() {
     return;
   }
 
-  if (state.exactReached) return;
+  if (state.phase === 'dealing' || state.exactReached) return;
 
   if (state.phase === 'paused') {
     state.phase = 'playing';
@@ -1693,7 +1847,7 @@ function executeOperation(aId, op, bId) {
   if (outcome.result === state.target && !state.exactReached) {
     state.exactReached = true;
     stopTimer();
-    playExactChime();
+    playFanfare();
     launchConfetti();
     const usedSec = getRoundSeconds() - state.timeLeft;
     showExactCelebration(state.target, usedSec);
@@ -1906,12 +2060,16 @@ function updateBestStatus() {
         (acc, cur) => (cur.length > acc.length ? cur : acc),
         state.foundWords[0]
       );
-      const cls = best.length >= 7 ? 'is-exact' : best.length >= 5 ? 'is-close' : '';
-      setBestCapsule(best.word.toUpperCase(), `${best.length}`, cls);
+      setBestCapsule(best.word.toUpperCase(), `${best.length} · válida`, 'is-exact');
+      return;
+    }
+    if (state.rejectedWord) {
+      const label = state.rejectedWord.reason === 'accent' ? '✗ tilde' : '✗ no válida';
+      setBestCapsule(state.rejectedWord.word, label, 'is-invalid');
       return;
     }
     if (!state.liveValidateWords && state.lockedWord && !state.lettersRevealed) {
-      setBestCapsule(state.lockedWord.toUpperCase(), `${state.lockedWord.length} · fijada`, '');
+      setBestCapsule(state.lockedWord.toUpperCase(), `${state.lockedWord.length} · registrada`, 'is-registered');
       return;
     }
     dom.bestStatus.className = 'status-pill';
@@ -1975,6 +2133,7 @@ function updateTimerVisual() {
   const totalSec = getRoundSeconds();
   dom.timerProgress.style.strokeDasharray = String(RING_CIRCUMFERENCE);
   const isCircleFinished =
+    state.phase === 'dealing' ||
     (state.discipline === 'numbers' && state.exactReached) ||
     (state.phase === 'playing' && state.timerEnabled && state.timeLeft === 0);
   dom.targetCircle.disabled = isCircleFinished;
@@ -2052,7 +2211,7 @@ function celebrateOptimalApproximationOnTimeUp() {
       if (state.discipline !== 'numbers' || state.target !== targetSnapshot || state.phase !== 'playing') {
         return;
       }
-      playExactChime();
+      playFanfare();
       launchConfetti();
       showExactCelebration(
         userBest,
@@ -2064,14 +2223,11 @@ function celebrateOptimalApproximationOnTimeUp() {
   }
 }
 
-function stopTimer({ keepFinalAudio = false } = {}) {
+function stopTimer() {
   clearTimeout(state.timerInterval);
   clearInterval(state.timerInterval);
   state.timerInterval = null;
   state.timerRunning = false;
-  if (!keepFinalAudio) {
-    stopTrack('final10');
-  }
   updateTimerVisual();
 }
 
@@ -2081,11 +2237,6 @@ function startTimer() {
   clearInterval(state.timerInterval);
   state.timerRunning = true;
   updateTimerVisual();
-
-  // If resuming inside the final 10s, resume the single pre-baked final10 track at the exact offset
-  if (state.timeLeft <= 10 && state.timeLeft > 0) {
-    playFinal10Track(state.timeLeft);
-  }
 
   let nextTickAt = performance.now() + 1000;
 
@@ -2097,20 +2248,22 @@ function startTimer() {
       updateTimerVisual();
       syncUI();
 
-      if (state.timeLeft === 10) {
-        // Start single sample-exact 10s-to-0s WAV track once (zero jitter)
-        playFinal10Track(10);
+      if (state.timeLeft <= 10 && state.timeLeft > 0) {
+        playTick(state.timeLeft);
       } else if (state.timeLeft === 0) {
-        const finalTrackPlaying = activeTrack === 'final10' && sharedAudio && !sharedAudio.paused;
-        stopTimer({ keepFinalAudio: finalTrackPlaying });
-        if (!finalTrackPlaying) {
-          playTimeUp();
-        }
-        if (state.discipline === 'letters' && !state.liveValidateWords && !state.lettersRevealed) {
-          const currentRaw = state.wordSlots.map((s) => s.char).join('');
-          const candidate = state.lockedWord || (currentRaw.length >= 2 ? currentRaw : '');
-          if (candidate) {
-            evaluateDeferredWord(candidate);
+        stopTimer();
+        playTimeUp();
+        if (state.discipline === 'letters') {
+          if (!state.liveValidateWords && !state.lettersRevealed) {
+            const currentRaw = state.wordSlots.map((s) => s.char).join('');
+            const candidate = state.lockedWord || (currentRaw.length >= 2 ? currentRaw : '');
+            if (candidate) {
+              evaluateDeferredWord(candidate);
+            } else {
+              announceLettersMaxOnTimeUp();
+            }
+          } else {
+            announceLettersMaxOnTimeUp();
           }
         } else if (state.discipline === 'numbers' && !state.exactReached) {
           celebrateOptimalApproximationOnTimeUp();
@@ -3088,6 +3241,7 @@ function bindEvents() {
   dom.btnUndo.addEventListener('click', undoLast);
   dom.btnReset.addEventListener('click', resetCalculations);
 
+  document.addEventListener('pointerdown', () => ensureAudio(), { passive: true });
   document.addEventListener('click', () => ensureAudio(), { passive: true });
   document.addEventListener('keydown', handleGlobalKeydown);
 }
