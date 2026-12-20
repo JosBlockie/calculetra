@@ -84,7 +84,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.4.2';
+const APP_VERSION = '1.4.3';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -128,6 +128,7 @@ const state = {
   timerRunning: false,
   timeLeft: NUMBERS_SECONDS,
   timerInterval: null,
+  halfTickTimeout: null,
   countdownTimer: null,
   kbdBuffer: '',
   kbdTimeout: null,
@@ -276,13 +277,18 @@ let audioCtx = null;
 const bufferCache = new Map();
 let previewNodes = [];
 
-if (typeof navigator !== 'undefined' && navigator.audioSession) {
+function applyAmbientAudioSession() {
+  if (typeof navigator === 'undefined' || !navigator.audioSession) return;
   try {
-    navigator.audioSession.type = 'ambient';
+    if (navigator.audioSession.type !== 'ambient') {
+      navigator.audioSession.type = 'ambient';
+    }
   } catch {
-    // Ignore
+    // Ignore on browsers without navigator.audioSession
   }
 }
+
+applyAmbientAudioSession();
 
 function getAudioSampleRate() {
   return audioCtx?.sampleRate || 44100;
@@ -290,19 +296,13 @@ function getAudioSampleRate() {
 
 function ensureAudio(force = false) {
   if (!state.soundEnabled && !force) return null;
-  try {
-    if (navigator.audioSession && navigator.audioSession.type !== 'ambient') {
-      navigator.audioSession.type = 'ambient';
-    }
-  } catch {
-    // Ignore on browsers without navigator.audioSession
-  }
+  applyAmbientAudioSession();
 
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return null;
 
-    if (!audioCtx) {
+    if (!audioCtx || audioCtx.state === 'closed') {
       audioCtx = new AudioCtx();
     }
 
@@ -401,10 +401,7 @@ function playSfx(key, builder, { force = false, delaySec = 0 } = {}) {
   }
 }
 
-function buildTickSegments(profile, secondsLeft, baseDelay = 0) {
-  const isTic = secondsLeft % 2 === 0;
-  const isFinalThree = secondsLeft <= 3;
-
+function buildTickSegments(profile, isTic, baseDelay = 0) {
   if (profile === 'clock') {
     return [
       {
@@ -413,20 +410,19 @@ function buildTickSegments(profile, secondsLeft, baseDelay = 0) {
         freqStart: isTic ? 1900 : 1350,
         freqEnd: isTic ? 900 : 650,
         wave: 'triangle',
-        volume: isFinalThree ? 0.55 : 0.42,
+        volume: 0.44,
         attack: 0.002,
       },
     ];
   }
   if (profile === 'minimal') {
-    const f = isTic ? 740 : 620;
     return [
       {
         delay: baseDelay,
         duration: 0.085,
-        freqStart: isFinalThree ? f * 1.15 : f,
+        freqStart: isTic ? 740 : 620,
         wave: 'sine',
-        volume: isFinalThree ? 0.4 : 0.28,
+        volume: 0.32,
         attack: 0.006,
       },
     ];
@@ -436,7 +432,7 @@ function buildTickSegments(profile, secondsLeft, baseDelay = 0) {
       {
         delay: baseDelay,
         duration: 0.075,
-        freqStart: isFinalThree ? 1046.5 : isTic ? 880 : 659.25,
+        freqStart: isTic ? 880 : 659.25,
         wave: 'square',
         volume: 0.22,
         attack: 0.003,
@@ -444,30 +440,17 @@ function buildTickSegments(profile, secondsLeft, baseDelay = 0) {
     ];
   }
   // Default: 'bomb'
-  const base = isTic ? 1180 : 880;
-  const segs = [
+  return [
     {
       delay: baseDelay,
       duration: 0.065,
-      freqStart: isFinalThree ? base * 1.18 : base,
+      freqStart: isTic ? 1180 : 880,
       freqEnd: 260,
-      wave: isFinalThree ? 'triangle' : 'sine',
-      volume: isFinalThree ? 0.52 : 0.38,
+      wave: 'sine',
+      volume: 0.4,
       attack: 0.004,
     },
   ];
-  if (isFinalThree) {
-    segs.push({
-      delay: baseDelay + 0.13,
-      duration: 0.06,
-      freqStart: 1480,
-      freqEnd: 420,
-      wave: 'sine',
-      volume: 0.34,
-      attack: 0.004,
-    });
-  }
-  return segs;
 }
 
 function buildTimeUpSegment(baseDelay = 0) {
@@ -555,16 +538,11 @@ function playGoChime() {
   );
 }
 
-function playTick(secondsLeft, profileOverride = null, force = false) {
+function playTick(secondsLeft, profileOverride = null, force = false, ticOverride = null) {
   const profile = profileOverride || state.soundProfile;
-  const isTic = secondsLeft % 2 === 0;
-  const isFinalThree = secondsLeft <= 3;
-  const key = `tick:${profile}:${isTic ? 1 : 0}:${isFinalThree ? 1 : 0}`;
-  playSfx(
-    key,
-    () => mixSegments(isFinalThree ? 0.21 : 0.09, buildTickSegments(profile, secondsLeft, 0)),
-    { force }
-  );
+  const isTic = ticOverride !== null ? ticOverride : secondsLeft % 2 === 0;
+  const key = `tick:${profile}:${isTic ? 1 : 0}`;
+  playSfx(key, () => mixSegments(0.095, buildTickSegments(profile, isTic, 0)), { force });
 }
 
 function stopSoundPreview() {
@@ -580,18 +558,28 @@ function stopSoundPreview() {
 
 function previewSoundProfile(profile) {
   stopSoundPreview();
-  const sequence = [5, 4, 3, 2, 1, 0];
-  sequence.forEach((sec, idx) => {
-    const node =
-      sec > 0
-        ? playSfx(
-            `tick:${profile}:${sec % 2 === 0 ? 1 : 0}:${sec <= 3 ? 1 : 0}`,
-            () => mixSegments(sec <= 3 ? 0.21 : 0.09, buildTickSegments(profile, sec, 0)),
-            { force: true, delaySec: idx }
-          )
-        : playSfx('timeup', () => synthTone(buildTimeUpSegment(0)), { force: true, delaySec: idx });
+  // 2 normal beats (7s, 6s) followed by 5 doubled beats (5s..1s) + timeup at 0s
+  const events = [
+    { delay: 0.0, isTic: false },
+    { delay: 1.0, isTic: true },
+    { delay: 2.0, isTic: true },
+    { delay: 2.5, isTic: false },
+    { delay: 3.0, isTic: true },
+    { delay: 3.5, isTic: false },
+    { delay: 4.0, isTic: true },
+    { delay: 4.5, isTic: false },
+    { delay: 5.0, timeup: true },
+  ];
+  for (const ev of events) {
+    const node = ev.timeup
+      ? playSfx('timeup', () => synthTone(buildTimeUpSegment(0)), { force: true, delaySec: ev.delay })
+      : playSfx(
+          `tick:${profile}:${ev.isTic ? 1 : 0}`,
+          () => mixSegments(0.095, buildTickSegments(profile, ev.isTic, 0)),
+          { force: true, delaySec: ev.delay }
+        );
     if (node) previewNodes.push(node);
-  });
+  }
 }
 
 function playTimeUp(force = false) {
@@ -947,14 +935,16 @@ function startSoloNumbersDeal() {
       }
     }
 
-    // Lock target, play GO chime, and start 45s timer
+    // Lock target with bounce + expanding shockwave ring, play GO chime, and start 45s timer
     if (elapsed >= LOCK_AT_MS) {
       for (const btn of tileBtns) btn.classList.remove('is-deal-hidden');
       dom.targetDisplay.classList.remove('is-roulette');
       dom.targetDisplay.textContent = String(target);
       dom.targetDisplay.classList.remove('is-roulette-lock');
+      dom.targetCircle.classList.remove('is-target-locked');
       void dom.targetDisplay.offsetWidth;
       dom.targetDisplay.classList.add('is-roulette-lock');
+      dom.targetCircle.classList.add('is-target-locked');
       playGoChime();
       cancelCountdown({ stopAudio: false });
       state.phase = 'playing';
@@ -2226,7 +2216,9 @@ function celebrateOptimalApproximationOnTimeUp() {
 function stopTimer() {
   clearTimeout(state.timerInterval);
   clearInterval(state.timerInterval);
+  clearTimeout(state.halfTickTimeout);
   state.timerInterval = null;
+  state.halfTickTimeout = null;
   state.timerRunning = false;
   updateTimerVisual();
 }
@@ -2235,6 +2227,8 @@ function startTimer() {
   if (!state.timerEnabled || state.exactReached || state.timeLeft <= 0) return;
   clearTimeout(state.timerInterval);
   clearInterval(state.timerInterval);
+  clearTimeout(state.halfTickTimeout);
+  state.halfTickTimeout = null;
   state.timerRunning = true;
   updateTimerVisual();
 
@@ -2249,7 +2243,17 @@ function startTimer() {
       syncUI();
 
       if (state.timeLeft <= 10 && state.timeLeft > 0) {
-        playTick(state.timeLeft);
+        if (state.timeLeft <= 5) {
+          // Double-time tic-tac (every 500ms) during the final 5 seconds, keeping the same notes
+          playTick(state.timeLeft, null, false, true);
+          clearTimeout(state.halfTickTimeout);
+          state.halfTickTimeout = setTimeout(() => {
+            if (!state.timerRunning) return;
+            playTick(state.timeLeft, null, false, false);
+          }, 500);
+        } else {
+          playTick(state.timeLeft);
+        }
       } else if (state.timeLeft === 0) {
         stopTimer();
         playTimeUp();
@@ -3037,6 +3041,10 @@ function bindEvents() {
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
+      applyAmbientAudioSession();
+      if (state.soundEnabled && audioCtx && (audioCtx.state === 'suspended' || audioCtx.state === 'interrupted')) {
+        audioCtx.resume().catch(() => {});
+      }
       checkForUpdates();
     }
   });
