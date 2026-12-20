@@ -118,6 +118,10 @@ html {
   font-family: var(--font-mono);
   background-color: var(--bg);
   color: var(--text-primary);
+  max-width: 100vw;
+  overflow-x: clip;
+  touch-action: manipulation;
+  -webkit-text-size-adjust: 100%;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
@@ -126,11 +130,14 @@ html {
 
 body {
   margin: 0;
+  width: 100%;
+  max-width: 100vw;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
   font-variant-numeric: tabular-nums;
-  overflow-x: hidden;
+  overflow-x: clip;
+  touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
@@ -2334,23 +2341,25 @@ select:focus-visible {
 }
 
 .presenter-avatar.is-lg {
-  width: 74px;
-  height: 74px;
-  border: 2px solid rgba(255, 252, 242, 0.28);
+  width: 98px;
+  height: 98px;
+  border: 2.5px solid rgba(255, 252, 242, 0.34);
 }
 
 .presenter-avatar.is-md {
-  width: 56px;
-  height: 56px;
-  border: 2px solid rgba(255, 252, 242, 0.3);
+  width: 74px;
+  height: 74px;
+  border: 2px solid rgba(255, 252, 242, 0.34);
 }
 
 .presenter-avatar.is-aitor {
-  background: linear-gradient(155deg, #f5deb2 0%, #d29c52 100%);
+  background: linear-gradient(155deg, #d7faeb 0%, #68cfa6 100%);
+  border-color: rgba(104, 207, 166, 0.55);
 }
 
 .presenter-avatar.is-david {
-  background: linear-gradient(155deg, #dceeff 0%, #78b3ee 100%);
+  background: linear-gradient(155deg, #1b386e 0%, #0d1d3c 100%);
+  border-color: rgba(132, 194, 255, 0.58);
 }
 
 .presenter-avatar.is-helena {
@@ -2690,6 +2699,129 @@ select:focus-visible {
 
 .welcome-live-arrow {
   opacity: 0.65;
+}
+
+/* ==========================================================================
+   Aitor's Pre-Round Vowel Chooser & David's Tilted "¡Capicúa!" Peek
+   ========================================================================== */
+
+.vowel-prompt-card {
+  padding: 20px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.vowel-prompt-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.vowel-prompt-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.vowel-prompt-title {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.3;
+}
+
+.round-vowel-picks {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+}
+
+.round-vowel-btn {
+  height: 50px;
+  border-radius: 14px;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  background: var(--surface-subtle);
+  border: 1.5px solid var(--border-strong);
+  transition:
+    transform var(--dur-fast) var(--ease-spring),
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.round-vowel-btn.is-auto {
+  font-size: 0.86rem;
+}
+
+.round-vowel-btn:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface-solid));
+  color: var(--floral);
+  @media (prefers-reduced-motion: no-preference) {
+    transform: translateY(-2px);
+  }
+}
+
+.round-vowel-btn:active {
+  transform: scale(0.94);
+}
+
+.capicua-peek {
+  position: fixed;
+  right: -10px;
+  top: calc(96px + env(safe-area-inset-top, 0px));
+  z-index: 38;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  pointer-events: none;
+  opacity: 1;
+  transform: translateX(0) rotate(-14deg);
+  transform-origin: bottom right;
+  transition:
+    display 360ms,
+    opacity 320ms var(--ease-out),
+    transform 420ms var(--ease-spring);
+  transition-behavior: allow-discrete;
+}
+
+@starting-style {
+  .capicua-peek {
+    opacity: 0;
+    transform: translateX(92px) rotate(10deg);
+  }
+}
+
+.capicua-peek:where([hidden], [data-closing]) {
+  opacity: 0;
+  transform: translateX(92px) rotate(10deg);
+}
+
+.capicua-peek[hidden] {
+  display: none;
+}
+
+.capicua-badge {
+  margin-right: 18px;
+  padding: 6px 13px;
+  border-radius: var(--radius-pill);
+  background: #4a90d9;
+  color: var(--floral);
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  border: 1.5px solid rgba(255, 252, 242, 0.35);
+  box-shadow: 0 10px 24px -6px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+}
+
+.capicua-avatar {
+  box-shadow: 0 12px 28px -6px rgba(0, 0, 0, 0.55);
 }
 
 .countdown-card {
@@ -3346,10 +3478,14 @@ kbd {
   }
 
   .mode-pill-btn {
+    width: 32px;
     height: 32px;
-    padding: 0 9px;
-    font-size: 0.71rem;
-    gap: 4px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .mode-pill-btn span {
+    display: none;
   }
 
   .icon-btn {
@@ -3368,13 +3504,13 @@ kbd {
   }
 
   .presenter-avatar.is-lg {
-    width: 64px;
-    height: 64px;
+    width: 86px;
+    height: 86px;
   }
 
   .presenter-avatar.is-md {
-    width: 50px;
-    height: 50px;
+    width: 66px;
+    height: 66px;
   }
 
   .shell {

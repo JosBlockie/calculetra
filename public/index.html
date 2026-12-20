@@ -2,7 +2,7 @@
 <html lang="es" data-theme="dark" data-scene="home">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Calculetra · App gratis para jugar a Cifras y Letras online</title>
   <meta name="description" content="App y calculadora gratis de Cifras y Letras para entrenar cálculo mental y vocabulario o jugar en directo desde el sofá. Con solucionador, sin anuncios y sin registro.">
   <meta name="robots" content="index, follow">
@@ -48,13 +48,13 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Calculetra">
   <link rel="manifest" href="/manifest.json">
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1.5.0">
-  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=1.5.0">
-  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1.5.0">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1.5.1">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=1.5.1">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1.5.1">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Google+Sans+Code:ital,wght@0,300..700;1,300..700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=1.5.0">
+  <link rel="stylesheet" href="/styles.css?v=1.5.1">
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -137,7 +137,7 @@
 
         <div class="aitor-hero">
           <span class="presenter-avatar is-aitor is-lg" aria-hidden="true">
-            <img src="/img/A.png?v=1.5.0" alt="" width="76" height="76">
+            <img src="/img/A.png?v=1.5.1" alt="" width="98" height="98">
           </span>
           <p id="welcome-text" class="aitor-bubble">
             ¡Buenas! Tu app de <strong>Cifras y Letras</strong> para entrenar a tu ritmo o jugar en directo desde el sofá.
@@ -147,14 +147,14 @@
         <div class="welcome-actions">
           <button type="button" id="btn-welcome-numbers" class="welcome-choice-btn is-numbers">
             <span class="presenter-avatar is-david is-md" aria-hidden="true">
-              <img src="/img/D.png?v=1.5.0" alt="" width="56" height="56">
+              <img src="/img/D.png?v=1.5.1" alt="" width="74" height="74">
             </span>
             <span class="welcome-choice-title">Cifras</span>
             <span class="welcome-choice-sub">6 números · 45s</span>
           </button>
           <button type="button" id="btn-welcome-letters" class="welcome-choice-btn is-letters">
             <span class="presenter-avatar is-helena is-md" aria-hidden="true">
-              <img src="/img/H.png?v=1.5.0" alt="" width="56" height="56">
+              <img src="/img/H.png?v=1.5.1" alt="" width="74" height="74">
             </span>
             <span class="welcome-choice-title">Letras</span>
             <span class="welcome-choice-sub">10 letras · 30s</span>
@@ -169,6 +169,30 @@
           <span>Modo En directo · Jugar con la tele</span>
           <span class="welcome-live-arrow" aria-hidden="true">→</span>
         </button>
+      </div>
+    </section>
+
+    <!-- Selector de vocales de Aitor antes de cada ronda de Letras en Práctica -->
+    <section id="vowel-prompt-wrapper" class="collapsible vowel-prompt-collapsible" aria-label="Elegir número de vocales">
+      <div class="collapsible-inner">
+        <div class="card vowel-prompt-card">
+          <div class="vowel-prompt-head">
+            <span class="presenter-avatar is-aitor is-lg" aria-hidden="true">
+              <img src="/img/A.png?v=1.5.1" alt="" width="98" height="98">
+            </span>
+            <div class="vowel-prompt-copy">
+              <span class="section-eyebrow">Turno de Letras</span>
+              <p class="vowel-prompt-title">¿Cuántas vocales ponemos?</p>
+            </div>
+          </div>
+          <div id="round-vowel-picks" class="round-vowel-picks" role="group" aria-label="Número de vocales para esta ronda">
+            <button type="button" class="round-vowel-btn" data-pick-vowels="3">3</button>
+            <button type="button" class="round-vowel-btn" data-pick-vowels="4">4</button>
+            <button type="button" class="round-vowel-btn" data-pick-vowels="5">5</button>
+            <button type="button" class="round-vowel-btn" data-pick-vowels="6">6</button>
+            <button type="button" class="round-vowel-btn is-auto" data-pick-vowels="auto">Auto</button>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -310,7 +334,7 @@
       <div class="collapsible-inner">
         <div id="verdict-card" class="verdict-card">
           <span id="verdict-avatar" class="presenter-avatar is-david is-md" aria-hidden="true">
-            <img id="verdict-avatar-img" src="/img/D.png?v=1.5.0" alt="" width="52" height="52">
+            <img id="verdict-avatar-img" src="/img/D.png?v=1.5.1" alt="" width="74" height="74">
           </span>
           <div class="verdict-bubble">
             <p id="verdict-title" class="verdict-title"></p>
@@ -454,7 +478,7 @@
       </a>
     </p>
     <p class="footer-version">
-      <button type="button" id="btn-version-reload" class="footer-version-btn" title="Recargar aplicación">v1.5.0 ↻</button>
+      <button type="button" id="btn-version-reload" class="footer-version-btn" title="Recargar aplicación">v1.5.1 ↻</button>
     </p>
   </footer>
 
@@ -479,6 +503,14 @@
     <span id="update-banner-text">Nueva versión disponible</span>
     <span class="update-banner-cta">Actualizar</span>
   </button>
+
+  <!-- Guiño de David asomándose desde un lado cuando el objetivo es capicúa -->
+  <div id="capicua-peek" class="capicua-peek" aria-live="polite" hidden>
+    <div class="capicua-badge">¡Capicúa!</div>
+    <span class="presenter-avatar is-david is-md capicua-avatar" aria-hidden="true">
+      <img src="/img/D.png?v=1.5.1" alt="" width="74" height="74">
+    </span>
+  </div>
 
   <!-- Toast flotante -->
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
@@ -512,38 +544,13 @@
 
         <div class="setting-row">
           <div class="setting-info">
-            <span class="setting-label">Temporizador (45s)</span>
-            <span class="setting-desc">Cuenta atrás en el borde del objetivo</span>
+            <span class="setting-label">Tiempo infinito</span>
+            <span class="setting-desc">Jugar en modo Práctica sin temporizador</span>
           </div>
           <label class="toggle-chip">
-            <input type="checkbox" id="setting-timer" checked>
+            <input type="checkbox" id="setting-infinite-time">
             <span class="toggle-track" aria-hidden="true"><span class="toggle-knob"></span></span>
           </label>
-        </div>
-
-        <div class="setting-row setting-row-col">
-          <div class="setting-info">
-            <span class="setting-label">Sonido de los últimos 10s</span>
-            <span class="setting-desc">Toca cualquier estilo para escucharlo y seleccionarlo</span>
-          </div>
-          <div class="sound-profiles" id="setting-sound-profiles" role="group" aria-label="Estilo de sonido">
-            <button type="button" class="sound-pill" data-sound-profile="bomb">
-              <span>Bomba</span>
-              <span class="sound-play-dot" aria-hidden="true">▶</span>
-            </button>
-            <button type="button" class="sound-pill" data-sound-profile="clock">
-              <span>Reloj</span>
-              <span class="sound-play-dot" aria-hidden="true">▶</span>
-            </button>
-            <button type="button" class="sound-pill" data-sound-profile="minimal">
-              <span>Minimal</span>
-              <span class="sound-play-dot" aria-hidden="true">▶</span>
-            </button>
-            <button type="button" class="sound-pill is-active" data-sound-profile="arcade">
-              <span>Retro</span>
-              <span class="sound-play-dot" aria-hidden="true">▶</span>
-            </button>
-          </div>
         </div>
 
         <div class="setting-row setting-row-col">
@@ -561,10 +568,21 @@
           </div>
         </div>
 
+        <div class="setting-row setting-row-divider">
+          <div class="setting-info">
+            <span class="setting-label">Ofrecer número de vocales</span>
+            <span class="setting-desc">Aitor te pregunta cuántas vocales quieres antes de cada ronda</span>
+          </div>
+          <label class="toggle-chip">
+            <input type="checkbox" id="setting-ask-vowels" checked>
+            <span class="toggle-track" aria-hidden="true"><span class="toggle-knob"></span></span>
+          </label>
+        </div>
+
         <div class="setting-row setting-row-col">
           <div class="setting-info">
-            <span class="setting-label">Vocales (Letras)</span>
-            <span class="setting-desc">En el programa se eligen entre 3 y 6 vocales</span>
+            <span class="setting-label">Vocales por defecto (Letras)</span>
+            <span class="setting-desc">Se usa cuando «Ofrecer número de vocales» está desactivado</span>
           </div>
           <div class="vowel-pills" id="setting-vowel-pills" role="group" aria-label="Cantidad de vocales">
             <button type="button" class="large-pill is-active" data-vowels="auto">Auto</button>
@@ -600,7 +618,7 @@
         <div class="setting-row setting-row-divider">
           <div class="setting-info">
             <span class="setting-label">Aplicación</span>
-            <span id="settings-version-label" class="setting-desc">Versión v1.5.0</span>
+            <span id="settings-version-label" class="setting-desc">Versión v1.5.1</span>
           </div>
           <button type="button" id="btn-settings-reload" class="btn btn-soft-sm">
             Recargar app
@@ -721,6 +739,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="/app.js?v=1.5.0"></script>
+  <script type="module" src="/app.js?v=1.5.1"></script>
 </body>
 </html>

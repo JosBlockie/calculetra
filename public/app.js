@@ -84,7 +84,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.5.1';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -102,7 +102,9 @@ const state = {
   phase: 'welcome', // 'welcome' | 'countdown' | 'playing' | 'paused' | 'live-setup'
   largeCount: 'auto', // 'auto' | '0' | '1' | '2' | '3' | '4'
   vowelCount: 'auto', // 'auto' | '3' | '4' | '5' | '6'
-  soundProfile: 'arcade', // 'bomb' | 'clock' | 'minimal' | 'arcade'
+  askVowelsEachRound: true,
+  infiniteTime: false,
+  soundProfile: 'arcade', // Retro 8-bit fijo acorde con pixel-art
   requireAccents: true,
   liveValidateWords: false, // false = programa real (valida al terminar), true = sobre la marcha
   target: 0,
@@ -179,6 +181,9 @@ const dom = {
   verdictTitle: document.getElementById('verdict-title'),
   verdictBody: document.getElementById('verdict-body'),
   verdictActions: document.getElementById('verdict-actions'),
+  vowelPromptWrapper: document.getElementById('vowel-prompt-wrapper'),
+  roundVowelBtns: Array.from(document.querySelectorAll('[data-pick-vowels]')),
+  capicuaPeek: document.getElementById('capicua-peek'),
 
   dockPill: document.getElementById('discipline-dock-pill'),
   dockNumbers: document.getElementById('dock-numbers'),
@@ -256,10 +261,10 @@ const dom = {
   btnSettingsReload: document.getElementById('btn-settings-reload'),
   settingsDialog: document.getElementById('settings-dialog'),
   themeBtns: Array.from(document.querySelectorAll('[data-theme-choice]')),
-  settingTimer: document.getElementById('setting-timer'),
+  settingInfiniteTime: document.getElementById('setting-infinite-time'),
+  settingAskVowels: document.getElementById('setting-ask-vowels'),
   settingLiveValidate: document.getElementById('setting-live-validate'),
   settingAccents: document.getElementById('setting-accents'),
-  soundPills: Array.from(document.querySelectorAll('#setting-sound-profiles .sound-pill')),
   largePills: Array.from(document.querySelectorAll('#setting-large-pills .large-pill')),
   vowelPills: Array.from(document.querySelectorAll('#setting-vowel-pills .large-pill')),
 
@@ -635,30 +640,36 @@ function toggleSound() {
    Settings & Persistence
    ========================================================================== */
 
+function syncEffectiveTimer() {
+  // Tiempo infinito desactiva el reloj en modo Práctica; En directo mantiene siempre el reloj de TV
+  state.timerEnabled = !(state.infiniteTime && state.mode === 'solo');
+}
+
 function loadPreferences() {
   const savedTheme = localStorage.getItem('calc-cifras-theme');
   applyTheme(savedTheme || 'dark', false);
 
-  const savedTimer = localStorage.getItem('calc-cifras-timer');
-  if (savedTimer !== null) {
-    state.timerEnabled = savedTimer === 'true';
+  const savedInfinite = localStorage.getItem('calc-cifras-infinite-time');
+  if (savedInfinite !== null) {
+    state.infiniteTime = savedInfinite === 'true';
   }
-  dom.settingTimer.checked = state.timerEnabled;
+  syncEffectiveTimer();
 
   const savedSound = localStorage.getItem('calc-cifras-sound');
   if (savedSound !== null) {
     state.soundEnabled = savedSound === 'true';
   }
   syncSoundUI();
-
-  const savedProfile = localStorage.getItem('calc-cifras-sound-profile');
-  if (savedProfile && ['bomb', 'clock', 'minimal', 'arcade'].includes(savedProfile)) {
-    state.soundProfile = savedProfile;
-  }
+  state.soundProfile = 'arcade';
 
   const savedLarge = localStorage.getItem('calc-cifras-large');
   if (savedLarge && ['auto', '0', '1', '2', '3', '4'].includes(savedLarge)) {
     state.largeCount = savedLarge;
+  }
+
+  const savedAskVowels = localStorage.getItem('calc-cifras-ask-vowels');
+  if (savedAskVowels !== null) {
+    state.askVowelsEachRound = savedAskVowels === 'true';
   }
 
   const savedVowels = localStorage.getItem('calc-cifras-vowels');
@@ -690,14 +701,10 @@ function applyTheme(theme, persist = true) {
 }
 
 function syncSettingsUI() {
-  dom.settingTimer.checked = state.timerEnabled;
+  dom.settingInfiniteTime.checked = state.infiniteTime;
+  dom.settingAskVowels.checked = state.askVowelsEachRound;
   dom.settingLiveValidate.checked = state.liveValidateWords;
   dom.settingAccents.checked = state.requireAccents;
-  for (const pill of dom.soundPills) {
-    const active = pill.dataset.soundProfile === state.soundProfile;
-    pill.classList.toggle('is-active', active);
-    pill.setAttribute('aria-pressed', String(active));
-  }
   for (const pill of dom.largePills) {
     const active = pill.dataset.large === state.largeCount;
     pill.classList.toggle('is-active', active);
@@ -821,11 +828,39 @@ function showPresenterVerdict({
   dom.verdictWrapper.classList.add('is-open');
 }
 
+let capicuaTimeout = null;
+
+function isCapicua(num) {
+  const s = String(num);
+  return s.length >= 2 && s === s.split('').reverse().join('');
+}
+
+function hideCapicuaPeek() {
+  clearTimeout(capicuaTimeout);
+  if (dom.capicuaPeek) hideElement(dom.capicuaPeek);
+}
+
+function triggerCapicuaPeek(target) {
+  if (!dom.capicuaPeek || !isCapicua(target)) return;
+  clearTimeout(capicuaTimeout);
+  showElement(dom.capicuaPeek);
+  playSfx('capicua', () =>
+    mixSegments(0.24, [
+      { delay: 0.0, duration: 0.08, freqStart: 783.99, wave: 'square', volume: 0.14, attack: 0.003 },
+      { delay: 0.085, duration: 0.14, freqStart: 1046.5, wave: 'square', volume: 0.16, attack: 0.003 },
+    ])
+  );
+  capicuaTimeout = setTimeout(() => {
+    hideElement(dom.capicuaPeek);
+  }, 2500);
+}
+
 function hideExactCelebration() {
   clearTimeout(exactCelebrationTimeout);
   clearTimeout(optimalRevealTimeout);
   hideElement(dom.exactCelebration);
   hidePresenterVerdict();
+  hideCapicuaPeek();
 }
 
 function launchConfetti() {
@@ -926,17 +961,41 @@ function launchConfetti() {
   confettiAnimId = requestAnimationFrame(step);
 }
 
-function startReadyCountdown() {
+function openVowelPrompt() {
+  hideExactCelebration();
+  cancelCountdown();
+  stopTimer();
+  ensureLettersDictionary();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  state.phase = 'vowel-pick';
+  syncPhaseUI();
+}
+
+function startReadyCountdown(forcedVowelChoice = null) {
   if (state.phase === 'dealing') return;
   hideExactCelebration();
   cancelCountdown();
   stopTimer();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 
+  if (
+    state.discipline === 'letters' &&
+    state.mode === 'solo' &&
+    state.askVowelsEachRound &&
+    forcedVowelChoice === null
+  ) {
+    openVowelPrompt();
+    return;
+  }
+
+  if (dom.vowelPromptWrapper) {
+    dom.vowelPromptWrapper.classList.remove('is-open');
+  }
+
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   if (reducedMotion) {
     if (state.discipline === 'letters') {
-      startSoloLettersRound();
+      startSoloLettersRound(forcedVowelChoice);
     } else {
       startSoloRound();
     }
@@ -944,7 +1003,7 @@ function startReadyCountdown() {
   }
 
   if (state.discipline === 'letters') {
-    startSoloLettersDeal();
+    startSoloLettersDeal(forcedVowelChoice);
   } else {
     startSoloNumbersDeal();
   }
@@ -1010,6 +1069,7 @@ function startSoloNumbersDeal() {
       dom.targetDisplay.classList.add('is-roulette-lock');
       dom.targetCircle.classList.add('is-target-locked');
       playGoChime();
+      triggerCapicuaPeek(target);
       cancelCountdown({ stopAudio: false });
       state.phase = 'playing';
       syncPhaseUI();
@@ -1026,10 +1086,10 @@ function startSoloNumbersDeal() {
   state.countdownTimer = requestAnimationFrame(tickDeal);
 }
 
-function startSoloLettersDeal() {
+function startSoloLettersDeal(vowelOverride = null) {
   ensureAudio();
   ensureLettersDictionary();
-  const letters = drawTenLetters(state.vowelCount);
+  const letters = drawTenLetters(vowelOverride ?? state.vowelCount);
   loadLettersBoard(letters, { phase: 'dealing', startTimer: false });
 
   const tileBtns = Array.from(dom.letterTiles.querySelectorAll('.letter-tile'));
@@ -1081,10 +1141,10 @@ function prepareWelcomeLettersBoard() {
   loadLettersBoard(sampleLetters, { phase: 'welcome', startTimer: false });
 }
 
-function startSoloLettersRound() {
+function startSoloLettersRound(vowelOverride = null) {
   cancelCountdown({ stopAudio: false });
   ensureLettersDictionary();
-  const letters = drawTenLetters(state.vowelCount);
+  const letters = drawTenLetters(vowelOverride ?? state.vowelCount);
   loadLettersBoard(letters, { phase: 'playing', startTimer: state.timerEnabled });
 }
 
@@ -1609,7 +1669,10 @@ function renderFoundWords() {
     `;
     dom.wordsHistoryList.appendChild(li);
   }
-  dom.wordsHistoryWrapper.classList.toggle('is-open', state.foundWords.length > 0);
+  dom.wordsHistoryWrapper.classList.toggle(
+    'is-open',
+    state.liveValidateWords && state.foundWords.length > 0
+  );
 }
 
 function syncLettersUI() {
@@ -1658,6 +1721,7 @@ function startSoloRound() {
   const numbers = drawSixTiles();
   const target = generateTarget();
   loadBoard(target, numbers, { phase: 'playing', startTimer: state.timerEnabled });
+  triggerCapicuaPeek(target);
 }
 
 function loadBoard(target, numbers, { phase = 'playing', startTimer = true } = {}) {
@@ -1733,18 +1797,26 @@ function syncModeToggleUI() {
 function syncPhaseUI() {
   const isLetters = state.discipline === 'letters';
   const isWelcome = state.phase === 'welcome';
+  const isVowelPick = state.phase === 'vowel-pick';
   const isPausedSolo = state.phase === 'paused' && state.mode === 'solo';
   const isLiveSetup = state.phase === 'live-setup';
 
   document.documentElement.dataset.scene = isWelcome ? 'home' : 'game';
   syncModeToggleUI();
 
+  if (dom.vowelPromptWrapper) {
+    dom.vowelPromptWrapper.classList.toggle('is-open', isVowelPick);
+  }
+
   // Switch active board & histories cleanly
   dom.numbersBoard.hidden = isLetters;
   dom.lettersBoard.hidden = !isLetters;
   if (isLetters) {
     dom.historyWrapper.classList.remove('is-open');
-    dom.wordsHistoryWrapper.classList.toggle('is-open', state.foundWords.length > 0);
+    dom.wordsHistoryWrapper.classList.toggle(
+      'is-open',
+      state.liveValidateWords && state.foundWords.length > 0
+    );
   } else {
     dom.wordsHistoryWrapper.classList.remove('is-open');
     dom.historyWrapper.classList.toggle('is-open', state.steps.length > 0);
@@ -1759,8 +1831,8 @@ function syncPhaseUI() {
     hideElement(dom.welcomeOverlay);
   }
 
-  // Collapse game stage cleanly on Welcome screen or while configuring Live mode
-  const hideStage = isLiveSetup || isWelcome;
+  // Collapse game stage cleanly on Welcome, Vowel Picker, or Live Setup
+  const hideStage = isLiveSetup || isWelcome || isVowelPick;
   dom.gameStage.classList.toggle('is-hidden-stage', hideStage);
   dom.gameStage.toggleAttribute('inert', hideStage);
 
@@ -1831,7 +1903,7 @@ function handleCircleClick() {
     return;
   }
 
-  if (state.phase === 'dealing' || state.exactReached) return;
+  if (state.phase === 'dealing' || state.phase === 'vowel-pick' || state.exactReached) return;
 
   if (state.phase === 'paused') {
     state.phase = 'playing';
@@ -2644,10 +2716,14 @@ function goHome() {
   cancelCountdown();
   stopTimer();
   hidePresenterVerdict();
+  hideCapicuaPeek();
+  if (dom.vowelPromptWrapper) dom.vowelPromptWrapper.classList.remove('is-open');
   if (state.mode === 'solo' && state.phase === 'playing') {
     state.phase = 'paused';
   }
-  sessions[sessionKey(state.discipline, state.mode)] = captureSession(state.discipline, state.mode);
+  if (state.phase !== 'vowel-pick') {
+    sessions[sessionKey(state.discipline, state.mode)] = captureSession(state.discipline, state.mode);
+  }
   dom.liveWrapper.classList.remove('is-open');
   dom.lettersLiveWrapper.classList.remove('is-open');
   state.phase = 'welcome';
@@ -2661,12 +2737,15 @@ function switchContext(nextDiscipline, nextMode, { autoStartIfFresh = false } = 
   cancelCountdown();
   stopTimer();
   hidePresenterVerdict();
-  if (!wasWelcome) {
+  hideCapicuaPeek();
+  if (dom.vowelPromptWrapper) dom.vowelPromptWrapper.classList.remove('is-open');
+  if (!wasWelcome && state.phase !== 'vowel-pick') {
     sessions[sessionKey(state.discipline, state.mode)] = captureSession(state.discipline, state.mode);
   }
 
   state.discipline = nextDiscipline;
   state.mode = nextMode;
+  syncEffectiveTimer();
   document.documentElement.dataset.discipline = nextDiscipline;
   syncModeToggleUI();
 
@@ -2697,7 +2776,7 @@ function switchContext(nextDiscipline, nextMode, { autoStartIfFresh = false } = 
       openLiveSetup(true);
     }
   } else {
-    if (saved && saved.phase !== 'welcome' && saved.phase !== 'dealing') {
+    if (saved && saved.phase !== 'welcome' && saved.phase !== 'dealing' && saved.phase !== 'vowel-pick') {
       restoreSession(saved);
     } else if (autoStartIfFresh) {
       startReadyCountdown();
@@ -2849,6 +2928,7 @@ function handleLiveSubmit(e) {
   ensureAudio();
   dom.liveWrapper.classList.remove('is-open');
   loadBoard(targetVal, nums, { phase: 'playing', startTimer: state.timerEnabled });
+  triggerCapicuaPeek(targetVal);
 }
 
 /* ==========================================================================
@@ -3011,6 +3091,17 @@ function handleGlobalKeydown(e) {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       startReadyCountdown();
+    }
+    return;
+  }
+
+  if (state.phase === 'vowel-pick') {
+    if (['3', '4', '5', '6'].includes(e.key)) {
+      e.preventDefault();
+      startReadyCountdown(e.key);
+    } else if (e.key === 'Enter' || e.key === ' ' || e.key.toLowerCase() === 'a') {
+      e.preventDefault();
+      startReadyCountdown('auto');
     }
     return;
   }
@@ -3337,14 +3428,26 @@ function bindEvents() {
     }
   });
 
+  // Prevent pinch-zoom displacement on iOS Safari / Standalone PWA
+  document.addEventListener('gesturestart', (e) => e.preventDefault());
+  document.addEventListener('gesturechange', (e) => e.preventDefault());
+
+  for (const btn of dom.roundVowelBtns) {
+    btn.addEventListener('click', () => {
+      ensureAudio();
+      startReadyCountdown(btn.dataset.pickVowels);
+    });
+  }
+
   // Settings modal events
   for (const btn of dom.themeBtns) {
     btn.addEventListener('click', () => applyTheme(btn.dataset.themeChoice));
   }
 
-  dom.settingTimer.addEventListener('change', () => {
-    state.timerEnabled = dom.settingTimer.checked;
-    localStorage.setItem('calc-cifras-timer', String(state.timerEnabled));
+  dom.settingInfiniteTime.addEventListener('change', () => {
+    state.infiniteTime = dom.settingInfiniteTime.checked;
+    localStorage.setItem('calc-cifras-infinite-time', String(state.infiniteTime));
+    syncEffectiveTimer();
     if (state.phase === 'playing') {
       if (state.timerEnabled) resetTimer(true);
       else stopTimer();
@@ -3353,15 +3456,10 @@ function bindEvents() {
     }
   });
 
-  for (const pill of dom.soundPills) {
-    pill.addEventListener('click', () => {
-      state.soundProfile = pill.dataset.soundProfile;
-      localStorage.setItem('calc-cifras-sound-profile', state.soundProfile);
-      syncSettingsUI();
-      preloadAudioAssets(state.soundProfile);
-      previewSoundProfile(state.soundProfile);
-    });
-  }
+  dom.settingAskVowels.addEventListener('change', () => {
+    state.askVowelsEachRound = dom.settingAskVowels.checked;
+    localStorage.setItem('calc-cifras-ask-vowels', String(state.askVowelsEachRound));
+  });
 
   for (const pill of dom.largePills) {
     pill.addEventListener('click', () => {
