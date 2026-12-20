@@ -84,7 +84,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.5.1';
+const APP_VERSION = '1.5.2';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -2812,15 +2812,20 @@ function openLiveSetup(open) {
       dom.liveError.textContent = '';
     }
     syncPhaseUI();
-    if (isLetters) syncLettersUI();
-    else syncUI();
+    if (isLetters) {
+      syncLettersUI();
+      // Synchronous focus inside the click gesture so iOS Safari opens the keyboard immediately
+      dom.lettersLiveInput.focus({ preventScroll: true });
+    } else {
+      syncUI();
+    }
 
     setTimeout(() => {
       if (isLetters) {
-        dom.lettersLiveInput.focus();
+        dom.lettersLiveInput.focus({ preventScroll: true });
       } else {
         const firstEmpty = dom.liveTileInputs.find((i) => i.value.trim() === '');
-        (firstEmpty || dom.liveTileInputs[0]).focus();
+        (firstEmpty || dom.liveTileInputs[0]).focus({ preventScroll: true });
       }
     }, 180);
   } else if (state.mode === 'live') {
@@ -3503,6 +3508,14 @@ function bindEvents() {
   dom.btnLetterSubmit.addEventListener('click', submitCurrentWord);
 
   dom.lettersLiveForm.addEventListener('submit', handleLettersLiveSubmit);
+  for (const evName of ['paste', 'copy', 'cut', 'drop', 'contextmenu']) {
+    dom.lettersLiveInput.addEventListener(evName, (e) => e.preventDefault());
+  }
+  dom.lettersLiveInput.addEventListener('beforeinput', (e) => {
+    if (e.inputType === 'insertFromPaste' || e.inputType === 'insertFromDrop' || e.inputType === 'insertReplacementText') {
+      e.preventDefault();
+    }
+  });
   dom.lettersLiveInput.addEventListener('input', () => {
     dom.lettersLiveInput.classList.remove('is-invalid');
     dom.lettersLiveError.textContent = '';
