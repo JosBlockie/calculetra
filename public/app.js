@@ -84,7 +84,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.4.3';
+const APP_VERSION = '1.4.4';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -128,7 +128,7 @@ const state = {
   timerRunning: false,
   timeLeft: NUMBERS_SECONDS,
   timerInterval: null,
-  halfTickTimeout: null,
+  subTickTimeouts: [],
   countdownTimer: null,
   kbdBuffer: '',
   kbdTimeout: null,
@@ -276,19 +276,29 @@ const dom = {
 let audioCtx = null;
 const bufferCache = new Map();
 let previewNodes = [];
+let audioIdleTimer = null;
 
-function applyAmbientAudioSession() {
+function applyTransientAudioSession() {
   if (typeof navigator === 'undefined' || !navigator.audioSession) return;
   try {
-    if (navigator.audioSession.type !== 'ambient') {
-      navigator.audioSession.type = 'ambient';
+    if (navigator.audioSession.type !== 'transient') {
+      navigator.audioSession.type = 'transient';
     }
   } catch {
     // Ignore on browsers without navigator.audioSession
   }
 }
 
-applyAmbientAudioSession();
+applyTransientAudioSession();
+
+function scheduleAudioIdleSuspend(afterSec = 1.4) {
+  clearTimeout(audioIdleTimer);
+  audioIdleTimer = setTimeout(() => {
+    if (audioCtx && audioCtx.state === 'running') {
+      audioCtx.suspend().catch(() => {});
+    }
+  }, Math.max(800, Math.round(afterSec * 1000)));
+}
 
 function getAudioSampleRate() {
   return audioCtx?.sampleRate || 44100;
@@ -296,7 +306,7 @@ function getAudioSampleRate() {
 
 function ensureAudio(force = false) {
   if (!state.soundEnabled && !force) return null;
-  applyAmbientAudioSession();
+  applyTransientAudioSession();
 
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -395,6 +405,7 @@ function playSfx(key, builder, { force = false, delaySec = 0 } = {}) {
     src.connect(gain);
     gain.connect(ctx.destination);
     src.start(delaySec > 0 ? ctx.currentTime + delaySec : 0);
+    scheduleAudioIdleSuspend(delaySec + buf.duration + 1.2);
     return src;
   } catch {
     return null;
@@ -558,16 +569,18 @@ function stopSoundPreview() {
 
 function previewSoundProfile(profile) {
   stopSoundPreview();
-  // 2 normal beats (7s, 6s) followed by 5 doubled beats (5s..1s) + timeup at 0s
+  // 3-stage ramp demo: normal (1000ms) -> double (500ms) -> quadruple (250ms) -> FIN
   const events = [
-    { delay: 0.0, isTic: false },
-    { delay: 1.0, isTic: true },
+    { delay: 0.0, isTic: true },
+    { delay: 1.0, isTic: false },
     { delay: 2.0, isTic: true },
     { delay: 2.5, isTic: false },
     { delay: 3.0, isTic: true },
     { delay: 3.5, isTic: false },
     { delay: 4.0, isTic: true },
-    { delay: 4.5, isTic: false },
+    { delay: 4.25, isTic: false },
+    { delay: 4.5, isTic: true },
+    { delay: 4.75, isTic: false },
     { delay: 5.0, timeup: true },
   ];
   for (const ev of events) {
@@ -1606,34 +1619,28 @@ function syncPhaseUI() {
     dom.historyWrapper.classList.toggle('is-open', state.steps.length > 0);
   }
 
-  // Centered welcome / countdown overlay
-  if (isOverlay) {
+  // Standalone Welcome Home view (no blur, no dummy board behind it, full footer visible)
+  if (isWelcome) {
     showElement(dom.welcomeOverlay);
-    if (isCountdown) {
-      hideElement(dom.welcomeCard);
-      showElement(dom.countdownCard);
-    } else {
-      showElement(dom.welcomeCard);
-      hideElement(dom.countdownCard);
-    }
+    showElement(dom.welcomeCard);
+    hideElement(dom.countdownCard);
   } else {
     hideElement(dom.welcomeOverlay);
     hideElement(dom.countdownCard);
   }
 
-  // Collapse entire game stage (circle + board) cleanly while configuring Live mode
-  dom.gameStage.classList.toggle('is-hidden-stage', isLiveSetup);
-  dom.gameStage.toggleAttribute('inert', isLiveSetup);
+  // Collapse game stage cleanly on Welcome screen or while configuring Live mode
+  const hideStage = isLiveSetup || isWelcome;
+  dom.gameStage.classList.toggle('is-hidden-stage', hideStage);
+  dom.gameStage.toggleAttribute('inert', hideStage);
 
-  // Blur hero circle during welcome or countdown overlay
-  dom.heroStage.classList.toggle('is-blurred', isOverlay);
-  dom.heroStage.toggleAttribute('inert', isOverlay);
+  // Never blur hero circle; only blur board when paused mid-game
+  dom.heroStage.classList.remove('is-blurred');
+  dom.heroStage.removeAttribute('inert');
 
-  // Blur board on welcome, countdown, or solo pause + lock background scroll
-  const shouldBlur = isOverlay || isPausedSolo;
-  dom.playArea.classList.toggle('is-blurred', shouldBlur);
-  dom.playArea.toggleAttribute('inert', shouldBlur);
-  document.body.classList.toggle('is-scroll-locked', shouldBlur);
+  dom.playArea.classList.toggle('is-blurred', isPausedSolo);
+  dom.playArea.toggleAttribute('inert', isPausedSolo);
+  document.body.classList.toggle('is-scroll-locked', isPausedSolo);
 
   // Circle inner views
   if (isPausedSolo) {
@@ -2213,12 +2220,16 @@ function celebrateOptimalApproximationOnTimeUp() {
   }
 }
 
+function clearSubTickTimeouts() {
+  for (const id of state.subTickTimeouts) clearTimeout(id);
+  state.subTickTimeouts = [];
+}
+
 function stopTimer() {
   clearTimeout(state.timerInterval);
   clearInterval(state.timerInterval);
-  clearTimeout(state.halfTickTimeout);
+  clearSubTickTimeouts();
   state.timerInterval = null;
-  state.halfTickTimeout = null;
   state.timerRunning = false;
   updateTimerVisual();
 }
@@ -2227,8 +2238,7 @@ function startTimer() {
   if (!state.timerEnabled || state.exactReached || state.timeLeft <= 0) return;
   clearTimeout(state.timerInterval);
   clearInterval(state.timerInterval);
-  clearTimeout(state.halfTickTimeout);
-  state.halfTickTimeout = null;
+  clearSubTickTimeouts();
   state.timerRunning = true;
   updateTimerVisual();
 
@@ -2243,15 +2253,31 @@ function startTimer() {
       syncUI();
 
       if (state.timeLeft <= 10 && state.timeLeft > 0) {
-        if (state.timeLeft <= 5) {
-          // Double-time tic-tac (every 500ms) during the final 5 seconds, keeping the same notes
+        clearSubTickTimeouts();
+        if (state.timeLeft <= 2) {
+          // Final 2 seconds: quadruple speed (every 250ms): tictac-tictac
           playTick(state.timeLeft, null, false, true);
-          clearTimeout(state.halfTickTimeout);
-          state.halfTickTimeout = setTimeout(() => {
+          [
+            { ms: 250, tic: false },
+            { ms: 500, tic: true },
+            { ms: 750, tic: false },
+          ].forEach(({ ms, tic }) => {
+            const id = setTimeout(() => {
+              if (!state.timerRunning) return;
+              playTick(state.timeLeft, null, false, tic);
+            }, ms);
+            state.subTickTimeouts.push(id);
+          });
+        } else if (state.timeLeft <= 6) {
+          // Seconds 6..3: double speed (every 500ms): tic-tac
+          playTick(state.timeLeft, null, false, true);
+          const id = setTimeout(() => {
             if (!state.timerRunning) return;
             playTick(state.timeLeft, null, false, false);
           }, 500);
+          state.subTickTimeouts.push(id);
         } else {
+          // Seconds 10..7: normal speed (every 1000ms): tic---tac---
           playTick(state.timeLeft);
         }
       } else if (state.timeLeft === 0) {
@@ -3041,11 +3067,10 @@ function bindEvents() {
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
-      applyAmbientAudioSession();
-      if (state.soundEnabled && audioCtx && (audioCtx.state === 'suspended' || audioCtx.state === 'interrupted')) {
-        audioCtx.resume().catch(() => {});
-      }
+      applyTransientAudioSession();
       checkForUpdates();
+    } else if (audioCtx && audioCtx.state === 'running') {
+      audioCtx.suspend().catch(() => {});
     }
   });
   window.addEventListener('pageshow', checkForUpdates);

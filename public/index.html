@@ -48,13 +48,13 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Calculetra">
   <link rel="manifest" href="/manifest.json">
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1.4.3">
-  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=1.4.3">
-  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1.4.3">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1.4.4">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=1.4.4">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1.4.4">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Google+Sans+Code:ital,wght@0,300..700;1,300..700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=1.4.3">
+  <link rel="stylesheet" href="/styles.css?v=1.4.4">
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -112,6 +112,40 @@
   </header>
 
   <main class="shell">
+    <!-- Pantalla de inicio limpia (sin blur ni tablero falso detrás) -->
+    <section id="welcome-overlay" class="welcome-overlay" aria-label="Bienvenida">
+      <div id="welcome-card" class="welcome-card">
+        <span class="welcome-mark" aria-hidden="true">
+          <svg width="46" height="46" viewBox="0 0 64 64" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 21.5h10M23 16.5v10" stroke="#52D18A" stroke-width="4.4"/>
+            <path d="M37 21.5h10" stroke="#F26B74" stroke-width="4.4"/>
+            <path d="M18 48.5L23 37.5L28 48.5M19.8 45.2H26.2" stroke="#5CA4F5" stroke-width="4"/>
+            <path d="M38 37.5V48.5M38 37.5H43C45.1 37.5 46.2 38.6 46.2 40.2C46.2 41.7 45 42.8 43 42.8H38M38 42.8H43.6C45.8 42.8 47 44 47 45.7C47 47.4 45.8 48.5 43.6 48.5H38" stroke="#B28DFF" stroke-width="4"/>
+          </svg>
+        </span>
+        <h1 class="welcome-title">Calculetra</h1>
+        <p id="welcome-text" class="welcome-text">Tu app de Cifras y Letras para entrenar o jugar en directo desde el sofá.</p>
+        <div class="welcome-actions">
+          <button type="button" id="btn-welcome-numbers" class="welcome-choice-btn is-numbers">
+            <span class="welcome-choice-title">Cifras</span>
+            <span class="welcome-choice-sub">6 números · 45s</span>
+          </button>
+          <button type="button" id="btn-welcome-letters" class="welcome-choice-btn is-letters">
+            <span class="welcome-choice-title">Letras</span>
+            <span class="welcome-choice-sub">10 letras · 30s</span>
+          </button>
+        </div>
+        <button type="button" id="btn-welcome-live" class="welcome-live-link">
+          ¿Viendo el programa? Modo En directo →
+        </button>
+      </div>
+
+      <div id="countdown-card" class="countdown-card" hidden aria-live="assertive">
+        <span class="countdown-eyebrow">¡Prepárate!</span>
+        <span id="countdown-num" class="countdown-num">3</span>
+      </div>
+    </section>
+
     <!-- Panel colapsable del modo En directo (orden real: 1º las 6 fichas, 2º el objetivo) -->
     <section id="live-setup-wrapper" class="collapsible" aria-label="Configurar cifras del programa en directo">
       <div class="collapsible-inner">
@@ -382,7 +416,7 @@
       </a>
     </p>
     <p class="footer-version">
-      <button type="button" id="btn-version-reload" class="footer-version-btn" title="Recargar aplicación">v1.4.3 ↻</button>
+      <button type="button" id="btn-version-reload" class="footer-version-btn" title="Recargar aplicación">v1.4.4 ↻</button>
     </p>
   </footer>
 
@@ -407,40 +441,6 @@
     <span id="update-banner-text">Nueva versión disponible</span>
     <span class="update-banner-cta">Actualizar</span>
   </button>
-
-  <!-- Overlay de bienvenida centrada + Cuenta atrás 3-2-1 -->
-  <div id="welcome-overlay" class="welcome-overlay" role="region" aria-label="Bienvenida">
-    <div id="welcome-card" class="welcome-card">
-      <span class="welcome-mark" aria-hidden="true">
-        <svg width="46" height="46" viewBox="0 0 64 64" fill="none" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M18 21.5h10M23 16.5v10" stroke="#52D18A" stroke-width="4.4"/>
-          <path d="M37 21.5h10" stroke="#F26B74" stroke-width="4.4"/>
-          <path d="M18 48.5L23 37.5L28 48.5M19.8 45.2H26.2" stroke="#5CA4F5" stroke-width="4"/>
-          <path d="M38 37.5V48.5M38 37.5H43C45.1 37.5 46.2 38.6 46.2 40.2C46.2 41.7 45 42.8 43 42.8H38M38 42.8H43.6C45.8 42.8 47 44 47 45.7C47 47.4 45.8 48.5 43.6 48.5H38" stroke="#B28DFF" stroke-width="4"/>
-        </svg>
-      </span>
-      <h1 class="welcome-title">Calculetra</h1>
-      <p id="welcome-text" class="welcome-text">Tu app de Cifras y Letras para entrenar o jugar en directo desde el sofá.</p>
-      <div class="welcome-actions">
-        <button type="button" id="btn-welcome-numbers" class="welcome-choice-btn is-numbers">
-          <span class="welcome-choice-title">Cifras</span>
-          <span class="welcome-choice-sub">6 números · 45s</span>
-        </button>
-        <button type="button" id="btn-welcome-letters" class="welcome-choice-btn is-letters">
-          <span class="welcome-choice-title">Letras</span>
-          <span class="welcome-choice-sub">10 letras · 30s</span>
-        </button>
-      </div>
-      <button type="button" id="btn-welcome-live" class="welcome-live-link">
-        ¿Viendo el programa? Modo En directo →
-      </button>
-    </div>
-
-    <div id="countdown-card" class="countdown-card" hidden aria-live="assertive">
-      <span class="countdown-eyebrow">¡Prepárate!</span>
-      <span id="countdown-num" class="countdown-num">3</span>
-    </div>
-  </div>
 
   <!-- Toast flotante -->
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
@@ -562,7 +562,7 @@
         <div class="setting-row setting-row-divider">
           <div class="setting-info">
             <span class="setting-label">Aplicación</span>
-            <span id="settings-version-label" class="setting-desc">Versión v1.4.3</span>
+            <span id="settings-version-label" class="setting-desc">Versión v1.4.4</span>
           </div>
           <button type="button" id="btn-settings-reload" class="btn btn-soft-sm">
             Recargar app
@@ -683,6 +683,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="/app.js?v=1.4.3"></script>
+  <script type="module" src="/app.js?v=1.4.4"></script>
 </body>
 </html>
