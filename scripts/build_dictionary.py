@@ -24,6 +24,12 @@ VALID_WORD_RE = re.compile(r"^[a-záéíóúüñ]{2,10}$")
 # no admitidas en el concurso (se conservan conjugaciones y reflexivos).
 EXCLUDED_ENCLITIC_SFX_FLAGS = set("ÀÃÄÇÈËÌÍÏÐÓÔØÙÜÝàáä")
 
+# Enclíticos dobles escritos literalmente como lemas sueltos en es_ES.dic (sin flag SFX)
+# p. ej. dámelo, díselo, házmelo, jugármela, habérmelo, úselo...
+LITERAL_ENCLITIC_RE = re.compile(
+    r"^[a-záéíóúüñ]*[áéíóú][a-záéíóúüñ]*(me|te|se|nos|os)(lo|la|los|las)$"
+)
+
 # Muestra representativa de novedades RAE 2023-2025 (<= 10 letras) para auditoría
 RAE_AUDIT_SAMPLE = [
     # 2023 (23.7)
@@ -56,8 +62,11 @@ def parse_aff(path):
             elif len(parts) >= 5:
                 strip_str = "" if parts[2] == "0" else parts[2]
                 add_raw = parts[3]
-                # Remove morphological flags after '/' if any
-                add_str = add_raw.split("/")[0]
+                # Conservar continuation flags tras '/' para expansión Hunspell de dos pasos
+                if "/" in add_raw:
+                    add_str, cont_flags = add_raw.split("/", 1)
+                else:
+                    add_str, cont_flags = add_raw, ""
                 if add_str == "0":
                     add_str = ""
                 cond_str = parts[4]
@@ -66,32 +75,46 @@ def parse_aff(path):
                 else:
                     pattern = f"^{cond_str}" if kind == "PFX" else f"{cond_str}$"
                     cond_re = re.compile(pattern)
-                target[flag]["rules"].append((strip_str, add_str, cond_re))
+                target[flag]["rules"].append((strip_str, add_str, cont_flags, cond_re))
     return pfx, sfx
 
 
 def apply_pfx(word, rule):
-    strip_str, add_str, cond_re = rule
+    strip_str, add_str, cont_flags, cond_re = rule
     if cond_re and not cond_re.search(word):
-        return None
+        return None, ""
     if strip_str and not word.startswith(strip_str):
-        return None
-    return add_str + word[len(strip_str):]
+        return None, ""
+    return add_str + word[len(strip_str):], cont_flags
 
 
 def apply_sfx(word, rule):
-    strip_str, add_str, cond_re = rule
+    strip_str, add_str, cont_flags, cond_re = rule
     if cond_re and not cond_re.search(word):
-        return None
+        return None, ""
     if strip_str and not word.endswith(strip_str):
-        return None
+        return None, ""
     base = word[:-len(strip_str)] if strip_str else word
-    return base + add_str
+    return base + add_str, cont_flags
 
 
 def expand_dictionary():
     pfx_map, sfx_map = parse_aff(AFF_PATH)
     words = set()
+
+    def add_if_valid(w):
+        if w and VALID_WORD_RE.match(w) and not LITERAL_ENCLITIC_RE.match(w):
+            words.add(w)
+
+    def apply_continuation_sfx(base_word, cont_flags):
+        if not cont_flags:
+            return
+        for cfl in cont_flags:
+            if cfl in EXCLUDED_ENCLITIC_SFX_FLAGS or cfl not in sfx_map:
+                continue
+            for crule in sfx_map[cfl]["rules"]:
+                w2, _ = apply_sfx(base_word, crule)
+                add_if_valid(w2)
 
     with open(DIC_PATH, "r", encoding="utf-8") as f:
         first = True
@@ -109,12 +132,11 @@ def expand_dictionary():
             else:
                 stem, flags = entry, ""
 
-            # Skip proper nouns, acronyms, hyphenated words, digits
-            if not stem.islower():
+            # Skip proper nouns, acronyms, hyphenated words, digits, and standalone literal enclitics
+            if not stem.islower() or LITERAL_ENCLITIC_RE.match(stem):
                 continue
 
-            if VALID_WORD_RE.match(stem):
-                words.add(stem)
+            add_if_valid(stem)
 
             if not flags:
                 continue
@@ -124,10 +146,10 @@ def expand_dictionary():
                 if fl in pfx_map:
                     entry_p = pfx_map[fl]
                     for rule in entry_p["rules"]:
-                        w = apply_pfx(stem, rule)
+                        w, cont = apply_pfx(stem, rule)
                         if w:
-                            if VALID_WORD_RE.match(w):
-                                words.add(w)
+                            add_if_valid(w)
+                            apply_continuation_sfx(w, cont)
                             if entry_p["cross"]:
                                 prefixed_cross.append(w)
 
@@ -137,14 +159,16 @@ def expand_dictionary():
                 if fl in sfx_map:
                     entry_s = sfx_map[fl]
                     for rule in entry_s["rules"]:
-                        w = apply_sfx(stem, rule)
-                        if w and VALID_WORD_RE.match(w):
-                            words.add(w)
+                        w, cont = apply_sfx(stem, rule)
+                        if w:
+                            add_if_valid(w)
+                            apply_continuation_sfx(w, cont)
                         if entry_s["cross"] and prefixed_cross:
                             for pw in prefixed_cross:
-                                w2 = apply_sfx(pw, rule)
-                                if w2 and VALID_WORD_RE.match(w2):
-                                    words.add(w2)
+                                w2, cont2 = apply_sfx(pw, rule)
+                                if w2:
+                                    add_if_valid(w2)
+                                    apply_continuation_sfx(w2, cont2)
 
     return words
 

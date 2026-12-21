@@ -167,3 +167,5 @@ streamings
 # Incorporaciones verificadas en el DLE (RAE)
 absenta
 absentas
+apache
+apaches
