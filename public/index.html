@@ -48,13 +48,13 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Calculetra">
   <link rel="manifest" href="/manifest.json">
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1.5.2">
-  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=1.5.2">
-  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1.5.2">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1.5.3">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=1.5.3">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1.5.3">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Google+Sans+Code:ital,wght@0,300..700;1,300..700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=1.5.2">
+  <link rel="stylesheet" href="/styles.css?v=1.5.3">
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -275,7 +275,7 @@
                 <label for="letters-live-input" class="field-label">Las 10 letras de la tele</label>
                 <span id="letters-live-count" class="live-count-badge">0 / 10</span>
               </div>
-              <input id="letters-live-input" name="letters_rack_noautofill" class="live-input live-letters-input" type="text" inputmode="text" enterkeyhint="go" maxlength="20" placeholder="" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" aria-autocomplete="none" data-lpignore="true" data-1p-ignore="true" data-form-type="other">
+              <input id="letters-live-input" name="letters_rack_noautofill" class="live-input live-letters-input" type="text" inputmode="text" enterkeyhint="go" maxlength="10" placeholder="" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" aria-autocomplete="none" data-lpignore="true" data-1p-ignore="true" data-form-type="other">
               <div id="letters-live-preview" class="letters-live-preview" aria-hidden="true"></div>
             </div>
 
@@ -347,8 +347,16 @@
 
     <!-- Zona interactiva del tablero (se desenfoca en bienvenida / pausa en Practicar / edición en directo) -->
     <div id="play-area" class="play-area is-blurred">
-      <!-- Mesa de cálculo (Cifras) -->
-      <section class="card board-card" id="numbers-board" aria-label="Mesa de cálculo">
+      <!-- Mesa de cálculo (Cifras) con guiño Capicúa de David detrás -->
+      <div class="numbers-board-stage">
+        <div id="capicua-peek" class="capicua-peek" aria-live="polite" hidden>
+          <div class="capicua-badge">¡Capicúa!</div>
+          <span class="presenter-avatar is-david is-md capicua-avatar" aria-hidden="true">
+            <img src="/img/D.png?v=1.5.1" alt="" width="74" height="74">
+          </span>
+        </div>
+
+        <section class="card board-card" id="numbers-board" aria-label="Mesa de cálculo">
         <!-- Visor de expresión en curso -->
         <div class="expression-bar" id="expression-bar">
           <div class="expr-slots" aria-live="polite">
@@ -394,6 +402,7 @@
           </button>
         </div>
       </section>
+      </div>
 
       <!-- Mesa de Letras (10 fichas, tildes y validación) -->
       <section class="card board-card" id="letters-board" hidden aria-label="Mesa de letras">
@@ -478,7 +487,7 @@
       </a>
     </p>
     <p class="footer-version">
-      <button type="button" id="btn-version-reload" class="footer-version-btn" title="Recargar aplicación">v1.5.2 ↻</button>
+      <button type="button" id="btn-version-reload" class="footer-version-btn" title="Recargar aplicación">v1.5.3 ↻</button>
     </p>
   </footer>
 
@@ -503,14 +512,6 @@
     <span id="update-banner-text">Nueva versión disponible</span>
     <span class="update-banner-cta">Actualizar</span>
   </button>
-
-  <!-- Guiño de David asomándose desde un lado cuando el objetivo es capicúa -->
-  <div id="capicua-peek" class="capicua-peek" aria-live="polite" hidden>
-    <div class="capicua-badge">¡Capicúa!</div>
-    <span class="presenter-avatar is-david is-md capicua-avatar" aria-hidden="true">
-      <img src="/img/D.png?v=1.5.1" alt="" width="74" height="74">
-    </span>
-  </div>
 
   <!-- Toast flotante -->
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
@@ -618,7 +619,7 @@
         <div class="setting-row setting-row-divider">
           <div class="setting-info">
             <span class="setting-label">Aplicación</span>
-            <span id="settings-version-label" class="setting-desc">Versión v1.5.2</span>
+            <span id="settings-version-label" class="setting-desc">Versión v1.5.3</span>
           </div>
           <button type="button" id="btn-settings-reload" class="btn btn-soft-sm">
             Recargar app
@@ -739,6 +740,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="/app.js?v=1.5.2"></script>
+  <script type="module" src="/app.js?v=1.5.3"></script>
 </body>
 </html>

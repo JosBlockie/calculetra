@@ -2770,36 +2770,45 @@ select:focus-visible {
   transform: scale(0.94);
 }
 
+.numbers-board-stage {
+  position: relative;
+}
+
+.numbers-board-stage > #numbers-board {
+  position: relative;
+  z-index: 2;
+}
+
 .capicua-peek {
-  position: fixed;
-  right: -10px;
-  top: calc(96px + env(safe-area-inset-top, 0px));
-  z-index: 38;
+  position: absolute;
+  right: 18px;
+  bottom: calc(100% - 14px);
+  z-index: 1;
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
+  align-items: center;
+  gap: 5px;
   pointer-events: none;
   opacity: 1;
-  transform: translateX(0) rotate(-14deg);
-  transform-origin: bottom right;
+  transform: translateY(0) rotate(6deg);
+  transform-origin: bottom center;
   transition:
-    display 360ms,
-    opacity 320ms var(--ease-out),
-    transform 420ms var(--ease-spring);
+    display 380ms,
+    opacity 280ms var(--ease-out),
+    transform 460ms var(--ease-spring);
   transition-behavior: allow-discrete;
 }
 
 @starting-style {
   .capicua-peek {
     opacity: 0;
-    transform: translateX(92px) rotate(10deg);
+    transform: translateY(74px) rotate(0deg);
   }
 }
 
 .capicua-peek:where([hidden], [data-closing]) {
   opacity: 0;
-  transform: translateX(92px) rotate(10deg);
+  transform: translateY(74px) rotate(0deg);
 }
 
 .capicua-peek[hidden] {
@@ -2807,12 +2816,11 @@ select:focus-visible {
 }
 
 .capicua-badge {
-  margin-right: 18px;
-  padding: 6px 13px;
+  padding: 5px 12px;
   border-radius: var(--radius-pill);
   background: #4a90d9;
   color: var(--floral);
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   font-weight: 700;
   letter-spacing: -0.01em;
   border: 1.5px solid rgba(255, 252, 242, 0.35);
@@ -2821,7 +2829,7 @@ select:focus-visible {
 }
 
 .capicua-avatar {
-  box-shadow: 0 12px 28px -6px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 10px 24px -6px rgba(0, 0, 0, 0.5);
 }
 
 .countdown-card {

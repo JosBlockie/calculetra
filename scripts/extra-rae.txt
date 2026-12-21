@@ -163,3 +163,7 @@ simpa
 simpas
 streaming
 streamings
+
+# Incorporaciones verificadas en el DLE (RAE)
+absenta
+absentas

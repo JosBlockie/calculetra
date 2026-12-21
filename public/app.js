@@ -84,7 +84,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.5.2';
+const APP_VERSION = '1.5.3';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -2854,21 +2854,27 @@ function renderLettersLivePreview() {
   }
 }
 
-function handleLettersLiveSubmit(e) {
-  e.preventDefault();
-  dom.lettersLiveError.textContent = '';
-  const clean = sanitizeLiveLetters(dom.lettersLiveInput.value);
-  if (clean.length !== 10) {
-    dom.lettersLiveError.textContent = 'Introduce exactamente 10 letras (A–Z o Ñ).';
-    dom.lettersLiveInput.classList.add('is-invalid');
-    return;
-  }
+function launchLiveLettersFromClean(clean) {
   dom.lettersLiveInput.classList.remove('is-invalid');
+  dom.lettersLiveError.textContent = '';
   state.hasActiveLiveLetters = true;
   ensureAudio();
   ensureLettersDictionary();
   dom.lettersLiveWrapper.classList.remove('is-open');
   loadLettersBoard(clean.split(''), { phase: 'playing', startTimer: state.timerEnabled });
+}
+
+function handleLettersLiveSubmit(e) {
+  e.preventDefault();
+  dom.lettersLiveError.textContent = '';
+  const clean = sanitizeLiveLetters(dom.lettersLiveInput.value).slice(0, 10);
+  if (clean.length !== 10) {
+    dom.lettersLiveError.textContent = 'Introduce exactamente 10 letras (A–Z o Ñ).';
+    dom.lettersLiveInput.classList.add('is-invalid');
+    return;
+  }
+  dom.lettersLiveInput.blur();
+  launchLiveLettersFromClean(clean);
 }
 
 function clearLiveForm() {
@@ -3517,9 +3523,17 @@ function bindEvents() {
     }
   });
   dom.lettersLiveInput.addEventListener('input', () => {
+    const clean = sanitizeLiveLetters(dom.lettersLiveInput.value).slice(0, 10);
+    if (dom.lettersLiveInput.value !== clean) {
+      dom.lettersLiveInput.value = clean;
+    }
     dom.lettersLiveInput.classList.remove('is-invalid');
     dom.lettersLiveError.textContent = '';
     renderLettersLivePreview();
+    if (clean.length === 10) {
+      dom.lettersLiveInput.blur();
+      launchLiveLettersFromClean(clean);
+    }
   });
   dom.btnLettersLiveClear.addEventListener('click', () => {
     dom.lettersLiveInput.value = '';
