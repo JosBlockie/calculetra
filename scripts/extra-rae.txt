@@ -10,7 +10,6 @@ banner
 banners
 bracket
 brackets
-chunda
 cookie
 cookies
 crack
@@ -34,7 +33,7 @@ pixelar/AR
 píxel
 píxeles
 pódcast
-podcasts
+pódcasts
 postureo
 postureos
 regañá
@@ -42,7 +41,6 @@ regañás
 reguetón
 reguetones
 sándwich
-superalimento
 trol
 troles
 troleo
@@ -129,7 +127,6 @@ loguear/AR
 mailing
 mailings
 marcianada
-marcianadas
 milenial
 mileniales
 outlet
@@ -154,10 +151,13 @@ aspectudos
 aspectudas
 basuraleza
 bómber
+bómbers
+bómberes
 burrata
 burratas
 cámper
 cámpers
+cámperes
 chambita
 chambitas
 cholulo

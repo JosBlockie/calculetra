@@ -70250,6 +70250,8 @@
 1ólido
 6s
 2mber
+6es
+6s
 2rax
 3eas
 3ico
@@ -85063,8 +85065,7 @@
 8s
 5o
 6s
-3nda
-4ga
+3nga
 6s
 5o
 6s
@@ -102940,6 +102941,7 @@
 7o
 8s
 3per
+6es
 6s
 2ncamo
 7s
@@ -265500,7 +265502,6 @@
 6s
 5te
 7is
-3casts
 3e
 4d
 4mos
@@ -274477,6 +274478,7 @@
 1ócima
 6s
 2dcast
+7s
 3ium
 2lenes
 3ipo
