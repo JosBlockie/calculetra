@@ -84,7 +84,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.5.4';
+const APP_VERSION = '1.5.5';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -961,12 +961,27 @@ function launchConfetti() {
   confettiAnimId = requestAnimationFrame(step);
 }
 
+function scrollToTopSmooth() {
+  try {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  } catch {
+    window.scrollTo(0, 0);
+  }
+  requestAnimationFrame(() => {
+    try {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch {
+      window.scrollTo(0, 0);
+    }
+  });
+}
+
 function openVowelPrompt() {
   hideExactCelebration();
   cancelCountdown();
   stopTimer();
   ensureLettersDictionary();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  scrollToTopSmooth();
   state.phase = 'vowel-pick';
   syncPhaseUI();
 }
@@ -976,7 +991,7 @@ function startReadyCountdown(forcedVowelChoice = null) {
   hideExactCelebration();
   cancelCountdown();
   stopTimer();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  scrollToTopSmooth();
 
   if (
     state.discipline === 'letters' &&
@@ -1127,6 +1142,7 @@ function startSoloLettersDeal(vowelOverride = null) {
       if (state.timerEnabled) {
         startTimer();
       }
+      checkViableLettersRack();
       return;
     }
 
@@ -1146,6 +1162,41 @@ function startSoloLettersRound(vowelOverride = null) {
   ensureLettersDictionary();
   const letters = drawTenLetters(vowelOverride ?? state.vowelCount);
   loadLettersBoard(letters, { phase: 'playing', startTimer: state.timerEnabled });
+  checkViableLettersRack();
+}
+
+async function checkViableLettersRack() {
+  if (state.discipline !== 'letters' || state.phase !== 'playing') return;
+  const rack = state.letterTiles.map((t) => t.char);
+  if (rack.length === 0) return;
+  const rackKey = rack.join('');
+
+  if (!isDictionaryLoaded()) {
+    try {
+      await loadDictionary(`/words-es.txt?v=${APP_VERSION}`);
+    } catch {
+      return;
+    }
+  }
+
+  // Asegurar que seguimos en la misma ronda/tirada tras cargar el diccionario
+  if (state.discipline !== 'letters' || state.phase !== 'playing') return;
+  if (state.letterTiles.map((t) => t.char).join('') !== rackKey) return;
+
+  const res = solveLetters(rack, 1, 5);
+  if (res.bestLength < 5) {
+    stopTimer();
+    state.lettersRevealed = true;
+    clearWordFeedback();
+    showPresenterVerdict({
+      presenter: 'helena',
+      variant: 'warn',
+      title: 'Sin palabras de 5 o más letras',
+      body: 'Con estas 10 letras no se puede formar ninguna palabra de 5 o más letras en la RAE. Hemos parado el tiempo para que puedas hacer una tirada nueva.',
+      showSolveBtn: false,
+    });
+    syncLettersUI();
+  }
 }
 
 function ensureLettersDictionary() {
@@ -2861,7 +2912,9 @@ function launchLiveLettersFromClean(clean) {
   ensureAudio();
   ensureLettersDictionary();
   dom.lettersLiveWrapper.classList.remove('is-open');
+  scrollToTopSmooth();
   loadLettersBoard(clean.split(''), { phase: 'playing', startTimer: state.timerEnabled });
+  checkViableLettersRack();
 }
 
 function handleLettersLiveSubmit(e) {
@@ -2963,12 +3016,12 @@ async function openSolverModal() {
       }
     }
 
-    const res = solveLetters(rack, 28);
+    const res = solveLetters(rack, 28, 5);
     dom.solverSummary.classList.toggle('is-approx', res.bestLength < 5);
     dom.solverSummary.textContent =
       res.words.length > 0
-        ? `Mejor palabra encontrada: ${res.bestLength} letras (toca cualquiera para verla en la RAE).`
-        : 'No se encontraron palabras en el diccionario con estas letras.';
+        ? `Mejor palabra encontrada: ${res.bestLength} letras (solo de 5 o más · toca cualquiera para verla en la RAE).`
+        : 'No se encontraron palabras de 5 o más letras en el diccionario con estas letras.';
 
     dom.solverSteps.innerHTML = '';
     const grid = document.createElement('div');
@@ -3432,6 +3485,7 @@ function bindEvents() {
   dom.btnSolve.addEventListener('click', openSolverModal);
   dom.btnRoundReset.addEventListener('click', resetCurrentRound);
   dom.btnPrimaryRound.addEventListener('click', () => {
+    scrollToTopSmooth();
     if (state.mode === 'live') {
       openLiveSetup(true);
     } else {

@@ -173,17 +173,60 @@ def expand_dictionary():
     return words
 
 
+REGULAR_AR_ENDINGS = (
+    # Infinitivo, gerundio, participios
+    "ar", "ando", "ado", "ada", "ados", "adas",
+    # Presente indicativo
+    "o", "as", "a", "amos", "áis", "an",
+    # Pretérito imperfecto indicativo
+    "aba", "abas", "ábamos", "abais", "aban",
+    # Pretérito perfecto simple
+    "é", "aste", "ó", "asteis", "aron",
+    # Futuro indicativo
+    "aré", "arás", "ará", "aremos", "aréis", "arán",
+    # Condicional simple
+    "aría", "arías", "aríamos", "aríais", "arían",
+    # Presente subjuntivo
+    "e", "es", "emos", "éis", "en",
+    # Pretérito imperfecto subjuntivo
+    "ara", "aras", "áramos", "arais", "aran",
+    "ase", "ases", "ásemos", "aseis", "asen",
+    # Futuro subjuntivo
+    "are", "ares", "áremos", "areis", "aren",
+    # Imperativo
+    "ad",
+)
+
+
+def conjugate_regular_ar(infinitive):
+    """Genera todas las formas regulares de un verbo en -ar (filtradas a 2-10 letras)."""
+    if not infinitive.endswith("ar") or len(infinitive) < 3:
+        return set()
+    stem = infinitive[:-2]
+    forms = set()
+    for end in REGULAR_AR_ENDINGS:
+        w = stem + end
+        if VALID_WORD_RE.match(w):
+            forms.add(w)
+    return forms
+
+
 def load_extra_words():
     extras = set()
     if not os.path.exists(EXTRA_PATH):
         return extras
     with open(EXTRA_PATH, "r", encoding="utf-8") as f:
         for raw in f:
-            line = raw.strip().lower()
+            line = raw.strip()
             if not line or line.startswith("#"):
                 continue
-            if VALID_WORD_RE.match(line):
-                extras.add(line)
+            if line.endswith("/AR"):
+                verb = line[:-3].strip().lower()
+                extras.update(conjugate_regular_ar(verb))
+                continue
+            word = line.lower()
+            if VALID_WORD_RE.match(word):
+                extras.add(word)
     return extras
 
 

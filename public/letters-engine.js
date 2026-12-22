@@ -210,8 +210,9 @@ function charToIdx(ch) {
 
 /**
  * Encuentra las palabras más largas posibles con las letras del atril.
+ * Por defecto devuelve solo palabras de 5 o más letras (regla del programa).
  */
-export function solveLetters(rackLetters, maxResults = 30) {
+export function solveLetters(rackLetters, maxResults = 30, minLength = 5) {
   if (!allWords || rackLetters.length === 0) {
     return { bestLength: 0, words: [], elapsedMs: 0 };
   }
@@ -232,7 +233,7 @@ export function solveLetters(rackLetters, maxResults = 30) {
   for (let i = 0; i < allWords.length; i++) {
     const w = allWords[i];
     const len = w.length;
-    if (len > rackLen) continue;
+    if (len < minLength || len > rackLen) continue;
     // Pequeña poda: si ya tenemos suficientes palabras de longitud >= bestLength - 1, saltar muy cortas
     if (bestLength >= 6 && len < bestLength - 2) continue;
 
@@ -255,7 +256,7 @@ export function solveLetters(rackLetters, maxResults = 30) {
   }
 
   const topWords = [];
-  for (let len = bestLength; len >= 2 && topWords.length < maxResults; len--) {
+  for (let len = bestLength; len >= minLength && topWords.length < maxResults; len--) {
     for (const w of buckets[len]) {
       topWords.push(w);
       if (topWords.length >= maxResults) break;

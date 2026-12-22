@@ -55,6 +55,7 @@ const checks = {{
   absenta: validateWord('ABSENTA', {{ requireAccents: true }}),
   absentas: validateWord('ABSENTAS', {{ requireAccents: true }}),
   apache: validateWord('APACHE', {{ requireAccents: true }}),
+  trolearon: validateWord('TROLEARON', {{ requireAccents: true }}),
   camionNoAccent: validateWord('CAMION', {{ requireAccents: true }}),
   camionAccent: validateWord('CAMIÓN', {{ requireAccents: true }}),
   pinguinoDiaeresis: validateWord('PINGÜINO', {{ requireAccents: true }}),
@@ -65,8 +66,19 @@ const checks = {{
 const tSolve0 = performance.now();
 const solved = solveLetters(['A','B','S','E','N','T','A','S','Z','K'], 15);
 const solveMs = Math.round((performance.now() - tSolve0) * 10) / 10;
+const solvedMin5AllGe5 = solved.words.every((w) => w.length >= 5);
+const solvedImpossible = solveLetters(['Q','W','X','Z','K','Q','W','X','Z','K'], 15);
 
-console.log(JSON.stringify({{ loadMs, solveMs, bestLength: solved.bestLength, topWords: solved.words.slice(0, 8), checks }}));
+console.log(JSON.stringify({{
+  loadMs,
+  solveMs,
+  bestLength: solved.bestLength,
+  topWords: solved.words.slice(0, 8),
+  solvedMin5AllGe5,
+  impossibleBestLen: solvedImpossible.bestLength,
+  impossibleCount: solvedImpossible.words.length,
+  checks,
+}}));
 """
     proc = subprocess.run(
         ["node", "--input-type=module", "-e", node_script],
@@ -122,7 +134,7 @@ def main():
         len(missing_cont) == 0,
         f"Formas con continuation flags Hunspell presentes (faltan: {missing_cont})",
     )
-    reported = ["apache", "apaches"]
+    reported = ["apache", "apaches", "trolearon", "troleaste", "troleaba", "troleando", "troleado", "pixelaron", "loguearon"]
     missing_rep = [w for w in reported if w not in word_set]
     check(
         len(missing_rep) == 0,
@@ -144,6 +156,7 @@ def main():
     check(c["absenta"].get("valid") is True, "letters-engine.js acepta ABSENTA")
     check(c["absentas"].get("valid") is True, "letters-engine.js acepta ABSENTAS")
     check(c["apache"].get("valid") is True, "letters-engine.js acepta APACHE")
+    check(c["trolearon"].get("valid") is True, "letters-engine.js acepta TROLEARON")
     check(
         c["camionNoAccent"].get("valid") is False
         and c["camionNoAccent"].get("reason") == "accent"
@@ -156,6 +169,11 @@ def main():
     check(c["properNounBlocked"].get("valid") is False, "letters-engine.js bloquea MADRID (nombre propio)")
     check(eng["solveMs"] <= 25.0, f"Rendimiento solveLetters(10 letras): {eng['solveMs']} ms (carga: {eng['loadMs']} ms)")
     check("absentas" in eng["topWords"], f"solveLetters encuentra «absentas» en top: {eng['topWords'][:5]}")
+    check(eng["solvedMin5AllGe5"] is True, "solveLetters devuelve solo palabras de >= 5 letras")
+    check(
+        eng["impossibleBestLen"] == 0 and eng["impossibleCount"] == 0,
+        "solveLetters devuelve vacío si no hay palabras de >= 5 letras",
+    )
 
     print("\n=== Resumen ===")
     print(f"  Fallos críticos: {len(failures)} | Huecos de auditoría pendientes: {len(warnings)}")
