@@ -199,13 +199,22 @@ REGULAR_AR_ENDINGS = (
 
 
 def conjugate_regular_ar(infinitive):
-    """Genera todas las formas regulares de un verbo en -ar (filtradas a 2-10 letras)."""
+    """Genera todas las formas regulares de un verbo en -ar (con cambios ortográficos -car/-gar/-zar, 2-10 letras)."""
     if not infinitive.endswith("ar") or len(infinitive) < 3:
         return set()
     stem = infinitive[:-2]
+    stem_e = stem
+    if stem.endswith("z"):
+        stem_e = stem[:-1] + "c"
+    elif stem.endswith("c"):
+        stem_e = stem[:-1] + "qu"
+    elif stem.endswith("g"):
+        stem_e = stem + "u"
+
     forms = set()
     for end in REGULAR_AR_ENDINGS:
-        w = stem + end
+        base = stem_e if end[0] in ("e", "é") else stem
+        w = base + end
         if VALID_WORD_RE.match(w):
             forms.add(w)
     return forms

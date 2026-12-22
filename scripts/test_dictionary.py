@@ -122,6 +122,7 @@ def main():
         "absenta", "absentas",
         "camión", "pingüino", "cigüeña", "pateéis", "árbol",
         "perreo", "pódcast", "barista", "espóiler", "dana", "milenial", "simpa",
+        "esnórquel", "grisines", "oscaricé", "docuserie", "metaverso", "burrata", "cámper", "acitronado",
         "cupo", "quepo", "anduve", "haya", "voy",
     ]
     missing_core = [w for w in must_have if w not in word_set]

@@ -2,18 +2,31 @@
 # Incluye plurales y flexiones habituales para complementar RLA-ES v2.9.
 # Se puede ampliar libremente y volver a ejecutar scripts/build_dictionary.py.
 
-# DLE 23.7 (dic 2023)
+# DLE 23.7 (nov 2023)
 alien
 aliens
+balconing
+banner
+banners
+bracket
+brackets
 chunda
 cookie
 cookies
 crack
 cracks
+criptonita
+doula
+doulas
+georradar
+grisín
+grisines
+kriptonita
 machirulo
 machirulos
 machirula
 machirulas
+oscarizar/AR
 perreo
 perreos
 perrear/AR
@@ -24,6 +37,8 @@ pódcast
 podcasts
 postureo
 postureos
+regañá
+regañás
 reguetón
 reguetones
 sándwich
@@ -35,8 +50,6 @@ troleos
 trolear/AR
 yincana
 yincanas
-big data
-no binario
 
 # DLE 23.8 (dic 2024)
 aerotermia
@@ -53,6 +66,7 @@ dana
 danas
 driver
 drivers
+esnórquel
 espóiler
 espóileres
 fitness
@@ -64,6 +78,8 @@ groupies
 indie
 indies
 infusionar/AR
+lobista
+lobistas
 micelar
 micelares
 microbioma
@@ -71,6 +87,8 @@ orgánico
 orgánica
 orgánicos
 orgánicas
+ovnilogía
+ovnilogías
 rapear/AR
 sérum
 sérums
@@ -82,9 +100,16 @@ varietal
 varietales
 wasabi
 wasabis
+yuyu
+yuyus
 
 # DLE 23.8.1 (dic 2025)
+chamaco
+chamaca
+chamacos
+chamacas
 chapar/AR
+comecocos
 cuperosis
 eco
 ecos
@@ -98,18 +123,68 @@ gravitón
 gravitones
 hashtag
 hashtags
+login
+logins
 loguear/AR
 mailing
 mailings
 marcianada
+marcianadas
 milenial
 mileniales
+outlet
+outlets
 ovulatorio
 ovulatoria
+pagadiós
 simpa
 simpas
 streaming
 streamings
+
+# DLE 24.ª edición (oct 2026)
+acitronar/AR
+antiedad
+antiedades
+app
+apps
+aspectudo
+aspectuda
+aspectudos
+aspectudas
+basuraleza
+bómber
+burrata
+burratas
+cámper
+cámpers
+chambita
+chambitas
+cholulo
+cholula
+cholulos
+cholulas
+docuserie
+docuseries
+edadismo
+edadismos
+edadista
+edadistas
+gordofobia
+guámbito
+guámbitos
+hantavirus
+influencer
+mataleón
+mataleones
+metaverso
+metaversos
+poke
+pokes
+porfa
+post
+posts
+trans
 
 # Incorporaciones verificadas en el DLE (RAE)
 absenta
