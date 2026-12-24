@@ -3687,15 +3687,22 @@ kbd {
 }
 
 /* Target capsule + Capicúa peek */
+.game-stage:not(.is-hidden-stage),
+.game-stage:not(.is-hidden-stage) > .game-stage-inner {
+  overflow: visible;
+}
+
 .numbers-target-stage {
   position: relative;
   width: 100%;
+  overflow: visible;
 }
 
 .numbers-target-stage .capicua-peek {
-  top: -54px;
-  right: 14px;
-  z-index: 0;
+  top: auto;
+  bottom: calc(100% - 16px);
+  right: 12px;
+  z-index: 40;
 }
 
 .numbers-target-capsule {
