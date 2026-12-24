@@ -84,7 +84,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.5.7';
+const APP_VERSION = '1.5.8';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -115,6 +115,7 @@ const state = {
   nextTileId: 1,
   nextStepId: 1,
   exactReached: false,
+  numbersAbandoned: false,
   // Letters state
   letterTiles: [], // { id, char, used }
   wordSlots: [], // { tileId, char }
@@ -227,12 +228,29 @@ const dom = {
   timerSub: document.getElementById('timer-sub'),
   pausedTime: document.getElementById('paused-time'),
 
+  numbersHero: document.getElementById('numbers-hero'),
+  numbersTimerLabel: document.getElementById('numbers-timer-label'),
+  numbersTimerFill: document.getElementById('numbers-timer-fill'),
+  btnNumbersPause: document.getElementById('btn-numbers-pause'),
+  numbersTargetCapsule: document.getElementById('numbers-target-capsule'),
+  numbersBestWrap: document.getElementById('numbers-best-wrap'),
+  numbersBestVal: document.getElementById('numbers-best-val'),
+  numbersBestDelta: document.getElementById('numbers-best-delta'),
+  numbersTargetVal: document.getElementById('numbers-target-val'),
+  numbersPauseOverlay: document.getElementById('numbers-pause-overlay'),
+  numbersPauseTime: document.getElementById('numbers-pause-time'),
+  btnPauseResume: document.getElementById('btn-pause-resume'),
+  btnPauseAbandon: document.getElementById('btn-pause-abandon'),
+
   bestStatus: document.getElementById('best-status'),
   bestValue: document.getElementById('best-value'),
   bestDelta: document.getElementById('best-delta'),
 
   playArea: document.getElementById('play-area'),
-  exprBar: document.getElementById('expression-bar'),
+  numbersOpsList: document.getElementById('numbers-ops-list'),
+  numbersActiveRow: document.getElementById('numbers-active-row'),
+  btnActiveCancel: document.getElementById('btn-active-cancel'),
+  clearOpsWrap: document.getElementById('clear-ops-wrap'),
   slotA: document.getElementById('slot-a'),
   slotOp: document.getElementById('slot-op'),
   slotB: document.getElementById('slot-b'),
@@ -240,14 +258,8 @@ const dom = {
   exprFeedback: document.getElementById('expr-feedback'),
 
   baseTiles: document.getElementById('base-tiles'),
-  derivedSection: document.getElementById('derived-section'),
-  derivedTiles: document.getElementById('derived-tiles'),
   opBtns: Array.from(document.querySelectorAll('.op-btn')),
-  btnUndo: document.getElementById('btn-undo'),
   btnClearOps: document.getElementById('btn-clear-ops'),
-
-  historyWrapper: document.getElementById('history-wrapper'),
-  historyList: document.getElementById('history-list'),
 
   bottomActions: document.getElementById('bottom-actions'),
   btnSolve: document.getElementById('btn-solve'),
@@ -1029,8 +1041,9 @@ function startSoloNumbersDeal() {
   const numbers = drawSixTiles();
   const target = generateTarget();
   loadBoard(target, numbers, { phase: 'dealing', startTimer: false });
-  dom.targetDisplay.textContent = '---';
-  dom.targetDisplay.classList.remove('is-roulette', 'is-roulette-lock');
+  dom.numbersTargetVal.textContent = '---';
+  dom.numbersTargetVal.classList.remove('is-roulette', 'is-roulette-lock');
+  dom.numbersTargetCapsule.classList.remove('is-target-locked');
 
   const tileBtns = Array.from(dom.baseTiles.querySelectorAll('.tile-btn'));
   for (const btn of tileBtns) {
@@ -1063,12 +1076,12 @@ function startSoloNumbersDeal() {
 
     // Target roulette with ease-out deceleration + exact per-tick sound
     if (elapsed >= ROULETTE_START_MS && elapsed < LOCK_AT_MS) {
-      dom.targetDisplay.classList.add('is-roulette');
+      dom.numbersTargetVal.classList.add('is-roulette');
       const progress = (elapsed - ROULETTE_START_MS) / ROULETTE_DURATION_MS;
       const stepInterval = 40 + progress * progress * 115;
       if (elapsed - lastRouletteAt >= stepInterval) {
         lastRouletteAt = elapsed;
-        dom.targetDisplay.textContent = String(Math.floor(Math.random() * 899) + 101);
+        dom.numbersTargetVal.textContent = String(Math.floor(Math.random() * 899) + 101);
         playRouletteTick(rouletteStep++);
       }
     }
@@ -1076,13 +1089,13 @@ function startSoloNumbersDeal() {
     // Lock target with bounce + expanding shockwave ring, play GO chime, and start 45s timer
     if (elapsed >= LOCK_AT_MS) {
       for (const btn of tileBtns) btn.classList.remove('is-deal-hidden');
-      dom.targetDisplay.classList.remove('is-roulette');
-      dom.targetDisplay.textContent = String(target);
-      dom.targetDisplay.classList.remove('is-roulette-lock');
-      dom.targetCircle.classList.remove('is-target-locked');
-      void dom.targetDisplay.offsetWidth;
-      dom.targetDisplay.classList.add('is-roulette-lock');
-      dom.targetCircle.classList.add('is-target-locked');
+      dom.numbersTargetVal.classList.remove('is-roulette');
+      dom.numbersTargetVal.textContent = String(target);
+      dom.numbersTargetVal.classList.remove('is-roulette-lock');
+      dom.numbersTargetCapsule.classList.remove('is-target-locked');
+      void dom.numbersTargetVal.offsetWidth;
+      dom.numbersTargetVal.classList.add('is-roulette-lock');
+      dom.numbersTargetCapsule.classList.add('is-target-locked');
       playGoChime();
       triggerCapicuaPeek(target);
       cancelCountdown({ stopAudio: false });
@@ -1775,6 +1788,15 @@ function startSoloRound() {
   triggerCapicuaPeek(target);
 }
 
+function isNumbersRoundFinished() {
+  return (
+    state.discipline === 'numbers' &&
+    (state.exactReached ||
+      state.numbersAbandoned ||
+      (state.phase === 'playing' && state.timerEnabled && state.timeLeft === 0))
+  );
+}
+
 function loadBoard(target, numbers, { phase = 'playing', startTimer = true } = {}) {
   hidePresenterVerdict();
   clearKbdBuffer();
@@ -1788,6 +1810,7 @@ function loadBoard(target, numbers, { phase = 'playing', startTimer = true } = {
   state.selectedA = null;
   state.selectedOp = null;
   state.exactReached = false;
+  state.numbersAbandoned = false;
   state.tiles = numbers.map((val) => ({
     id: state.nextTileId++,
     value: val,
@@ -1796,25 +1819,20 @@ function loadBoard(target, numbers, { phase = 'playing', startTimer = true } = {
     stepId: null,
   }));
 
-  dom.targetDisplay.textContent = String(target);
+  dom.numbersTargetVal.textContent = String(target);
   if (phase === 'playing') {
-    dom.targetDisplay.classList.remove('is-pop');
-    void dom.targetDisplay.offsetWidth;
-    dom.targetDisplay.classList.add('is-pop');
+    dom.numbersTargetVal.classList.remove('is-pop');
+    void dom.numbersTargetVal.offsetWidth;
+    dom.numbersTargetVal.classList.add('is-pop');
   }
 
-  // Render 6 base tiles (3x2)
+  // Render 6 base tiles in 1 row
   dom.baseTiles.innerHTML = '';
   for (const tile of state.tiles) {
     dom.baseTiles.appendChild(createTileButton(tile));
   }
 
-  // Clear derived & history
-  dom.derivedTiles.innerHTML = '';
-  dom.derivedSection.classList.remove('has-items');
-  dom.historyList.innerHTML = '';
-  dom.historyWrapper.classList.remove('is-open');
-
+  renderNumbersOps();
   resetTimer(startTimer);
   syncPhaseUI();
   syncUI();
@@ -1823,12 +1841,58 @@ function loadBoard(target, numbers, { phase = 'playing', startTimer = true } = {
 function createTileButton(tile) {
   const btn = document.createElement('button');
   btn.type = 'button';
-  btn.className = tile.isDerived ? 'tile-btn is-derived' : 'tile-btn';
+  btn.className = tile.isDerived ? 'tile-btn op-result-tile' : 'tile-btn';
   btn.dataset.tileId = String(tile.id);
   btn.textContent = String(tile.value);
   btn.setAttribute('aria-label', `Ficha ${tile.value}`);
   btn.addEventListener('click', () => handleTileClick(tile.id));
   return btn;
+}
+
+function renderNumbersOps() {
+  dom.numbersOpsList.innerHTML = '';
+  const finished = isNumbersRoundFinished();
+
+  for (const step of state.steps) {
+    const resultTile = getTile(step.resultTileId);
+    if (!resultTile) continue;
+
+    const row = document.createElement('div');
+    row.className = 'op-row-capsule';
+    if (step.result === state.target) row.classList.add('is-exact-step');
+    row.dataset.stepId = String(step.id);
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'op-row-delete';
+    delBtn.setAttribute('aria-label', `Borrar operación ${step.aVal} ${step.op} ${step.bVal}`);
+    delBtn.title = 'Borrar esta operación';
+    delBtn.hidden = finished;
+    delBtn.innerHTML = `
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true">
+        <line x1="18" y1="6" x2="6" y2="18"/>
+        <line x1="6" y1="6" x2="18" y2="18"/>
+      </svg>
+    `;
+    delBtn.addEventListener('click', () => removeStepCascade(step.id));
+
+    const expr = document.createElement('div');
+    expr.className = 'op-row-expr';
+    expr.innerHTML = `
+      <span class="op-row-num">${step.aVal}</span>
+      <span class="op-row-sym" data-op="${step.op}">${step.op}</span>
+      <span class="op-row-num">${step.bVal}</span>
+      <span class="op-row-eq">=</span>
+    `;
+
+    const resBtn = createTileButton(resultTile);
+    if (step.result === state.target) {
+      resBtn.classList.add('is-exact-tile');
+    }
+
+    row.append(delBtn, expr, resBtn);
+    dom.numbersOpsList.appendChild(row);
+  }
 }
 
 /* ==========================================================================
@@ -1850,7 +1914,9 @@ function syncPhaseUI() {
   const isWelcome = state.phase === 'welcome';
   const isVowelPick = state.phase === 'vowel-pick';
   const isPausedSolo = state.phase === 'paused' && state.mode === 'solo';
+  const isNumbersPaused = !isLetters && state.phase === 'paused';
   const isLiveSetup = state.phase === 'live-setup';
+  const numbersFinished = isNumbersRoundFinished();
 
   document.documentElement.dataset.scene = isWelcome ? 'home' : 'game';
   syncModeToggleUI();
@@ -1859,18 +1925,18 @@ function syncPhaseUI() {
     dom.vowelPromptWrapper.classList.toggle('is-open', isVowelPick);
   }
 
-  // Switch active board & histories cleanly
+  // Switch active hero & board cleanly
+  dom.numbersHero.hidden = isLetters;
+  dom.heroStage.hidden = !isLetters;
   dom.numbersBoard.hidden = isLetters;
   dom.lettersBoard.hidden = !isLetters;
   if (isLetters) {
-    dom.historyWrapper.classList.remove('is-open');
     dom.wordsHistoryWrapper.classList.toggle(
       'is-open',
       state.liveValidateWords && state.foundWords.length > 0
     );
   } else {
     dom.wordsHistoryWrapper.classList.remove('is-open');
-    dom.historyWrapper.classList.toggle('is-open', state.steps.length > 0);
   }
 
   // Standalone Welcome Home view (no blur, no dummy board behind it, full footer visible)
@@ -1887,15 +1953,26 @@ function syncPhaseUI() {
   dom.gameStage.classList.toggle('is-hidden-stage', hideStage);
   dom.gameStage.toggleAttribute('inert', hideStage);
 
-  // Never blur hero circle; only blur board when paused mid-game
+  // Never blur hero; blur play area when paused
   dom.heroStage.classList.remove('is-blurred');
   dom.heroStage.removeAttribute('inert');
 
-  dom.playArea.classList.toggle('is-blurred', isPausedSolo);
-  dom.playArea.toggleAttribute('inert', isPausedSolo);
-  document.body.classList.toggle('is-scroll-locked', isPausedSolo);
+  const shouldBlurBoard = isLetters ? isPausedSolo : isNumbersPaused;
+  dom.playArea.classList.toggle('is-blurred', shouldBlurBoard);
+  dom.playArea.toggleAttribute('inert', shouldBlurBoard);
+  document.body.classList.toggle('is-scroll-locked', shouldBlurBoard);
 
-  // Circle inner views
+  // Cifras Pause Overlay (crisp above blurred board)
+  if (isNumbersPaused) {
+    dom.numbersPauseTime.textContent = state.timerEnabled
+      ? `${state.timeLeft}s restantes`
+      : 'Tiempo infinito';
+    showElement(dom.numbersPauseOverlay);
+  } else {
+    hideElement(dom.numbersPauseOverlay);
+  }
+
+  // Circle inner views (Letras)
   if (isPausedSolo) {
     hideElement(dom.circleActive);
     showElement(dom.circlePaused);
@@ -1910,8 +1987,11 @@ function syncPhaseUI() {
     );
   }
 
-  // Symmetric 3-button bottom bar in BOTH Cifras & Letras: Solución · Reiniciar · Nueva/Editar
+  // Bottom actions bar:
+  // - In Cifras: hidden during play/deal/pause; revealed with all 3 buttons when finished (0s, Exact, or Abandoned)
+  // - In Letras: always visible as before
   const isDealing = state.phase === 'dealing';
+  dom.bottomActions.hidden = !isLetters && !numbersFinished;
   dom.btnSolve.disabled = isDealing;
   dom.btnPrimaryRound.disabled = isDealing;
   if (isLetters) {
@@ -1923,12 +2003,7 @@ function syncPhaseUI() {
       (state.timerEnabled && state.timeLeft < getRoundSeconds());
     dom.btnRoundReset.disabled = isDealing || !hasLetterActivity;
   } else {
-    const hasNumActivity =
-      state.selectedA !== null ||
-      state.selectedOp !== null ||
-      state.steps.length > 0 ||
-      (state.timerEnabled && state.timeLeft < getRoundSeconds());
-    dom.btnRoundReset.disabled = isDealing || !hasNumActivity;
+    dom.btnRoundReset.disabled = isDealing;
   }
 
   // Bottom right button label
@@ -1954,7 +2029,9 @@ function handleCircleClick() {
     return;
   }
 
-  if (state.phase === 'dealing' || state.phase === 'vowel-pick' || state.exactReached) return;
+  if (state.phase === 'dealing' || state.phase === 'vowel-pick' || state.exactReached || state.numbersAbandoned) {
+    return;
+  }
 
   if (state.phase === 'paused') {
     state.phase = 'playing';
@@ -1962,6 +2039,7 @@ function handleCircleClick() {
       startTimer();
     }
     syncPhaseUI();
+    syncUI();
     return;
   }
 
@@ -1975,6 +2053,25 @@ function handleCircleClick() {
   syncPhaseUI();
 }
 
+function abandonNumbersRound() {
+  if (state.discipline !== 'numbers') return;
+  stopTimer();
+  state.numbersAbandoned = true;
+  state.phase = 'playing';
+  state.selectedA = null;
+  state.selectedOp = null;
+  clearFeedback();
+  renderNumbersOps();
+  showPresenterVerdict({
+    presenter: 'david',
+    variant: 'info',
+    title: 'Ronda abandonada',
+    body: 'Puedes consultar la solución, reiniciar estas cifras o sacar una tirada nueva.',
+  });
+  syncPhaseUI();
+  syncUI();
+}
+
 /* ==========================================================================
    Calculator Core Logic
    ========================================================================== */
@@ -1984,7 +2081,7 @@ function getTile(id) {
 }
 
 function handleTileClick(tileId) {
-  if (state.phase !== 'playing') return;
+  if (state.phase !== 'playing' || isNumbersRoundFinished()) return;
   clearKbdBuffer();
   clearFeedback();
 
@@ -2013,7 +2110,7 @@ function handleTileClick(tileId) {
 }
 
 function handleOperatorClick(op) {
-  if (state.phase !== 'playing') return;
+  if (state.phase !== 'playing' || isNumbersRoundFinished()) return;
   if (state.kbdBuffer) {
     commitKbdBuffer();
   }
@@ -2093,16 +2190,6 @@ function executeOperation(aId, op, bId) {
   };
   state.steps.push(step);
 
-  const derivedBtn = createTileButton(resultTile);
-  if (outcome.result === state.target) {
-    derivedBtn.classList.add('is-exact-tile');
-  }
-  dom.derivedTiles.appendChild(derivedBtn);
-  dom.derivedSection.classList.add('has-items');
-
-  dom.historyList.appendChild(createHistoryItem(step, state.steps.length));
-  dom.historyWrapper.classList.add('is-open');
-
   state.selectedA = null;
   state.selectedOp = null;
 
@@ -2122,40 +2209,14 @@ function executeOperation(aId, op, bId) {
     });
   }
 
+  renderNumbersOps();
+  syncPhaseUI();
   syncUI();
   updateTimerVisual();
 }
 
-function createHistoryItem(step, index) {
-  const li = document.createElement('li');
-  li.className = 'history-item';
-  if (step.result === state.target) li.classList.add('is-exact-step');
-  li.dataset.stepId = String(step.id);
-
-  const expr = document.createElement('span');
-  expr.className = 'history-step-expr';
-  expr.innerHTML = `
-    <span class="history-index">${index}.</span>
-    <span>${step.aVal}</span>
-    <span class="history-op" data-op="${step.op}">${step.op}</span>
-    <span>${step.bVal}</span>
-    <span class="history-eq">=</span>
-    <span class="history-res">${step.result}</span>
-  `;
-
-  const undoBtn = document.createElement('button');
-  undoBtn.type = 'button';
-  undoBtn.className = 'history-undo-btn';
-  undoBtn.textContent = 'Deshacer';
-  undoBtn.setAttribute('aria-label', `Deshacer desde el paso ${index}`);
-  undoBtn.addEventListener('click', () => undoFromStep(step.id));
-
-  li.append(expr, undoBtn);
-  return li;
-}
-
-async function undoLast() {
-  if (state.phase !== 'playing') return;
+function undoLast() {
+  if (state.phase !== 'playing' || isNumbersRoundFinished()) return;
   clearKbdBuffer();
   clearFeedback();
 
@@ -2172,25 +2233,39 @@ async function undoLast() {
 
   if (state.steps.length === 0) return;
   const lastStep = state.steps[state.steps.length - 1];
-  await undoFromStep(lastStep.id);
+  removeStepCascade(lastStep.id);
 }
 
-async function undoFromStep(stepId) {
+function removeStepCascade(stepId) {
   clearKbdBuffer();
   clearFeedback();
 
-  const idx = state.steps.findIndex((s) => s.id === stepId);
-  if (idx === -1) return;
+  if (!state.steps.some((s) => s.id === stepId)) return;
 
-  const removedSteps = state.steps.splice(idx);
-  const removedTileIds = new Set(removedSteps.map((s) => s.resultTileId));
+  // Cascade: remove this step AND any later step that consumes a removed step's result tile
+  const removedStepIds = new Set([stepId]);
+  const removedTileIds = new Set();
+  for (const st of state.steps) {
+    if (removedStepIds.has(st.id) || removedTileIds.has(st.aId) || removedTileIds.has(st.bId)) {
+      removedStepIds.add(st.id);
+      removedTileIds.add(st.resultTileId);
+    }
+  }
 
+  const removedSteps = state.steps.filter((s) => removedStepIds.has(s.id));
+  state.steps = state.steps.filter((s) => !removedStepIds.has(s.id));
+
+  // Free all input tiles that still exist
   for (let i = removedSteps.length - 1; i >= 0; i--) {
     const st = removedSteps[i];
-    const tA = getTile(st.aId);
-    const tB = getTile(st.bId);
-    if (tA) tA.used = false;
-    if (tB) tB.used = false;
+    if (!removedTileIds.has(st.aId)) {
+      const tA = getTile(st.aId);
+      if (tA) tA.used = false;
+    }
+    if (!removedTileIds.has(st.bId)) {
+      const tB = getTile(st.bId);
+      if (tB) tB.used = false;
+    }
   }
 
   state.tiles = state.tiles.filter((t) => !removedTileIds.has(t.id));
@@ -2206,61 +2281,43 @@ async function undoFromStep(stepId) {
     updateTimerVisual();
   }
 
-  syncUI();
-
-  const removals = [];
-  for (const st of removedSteps) {
-    const tileEl = dom.derivedTiles.querySelector(`[data-tile-id="${st.resultTileId}"]`);
-    const rowEl = dom.historyList.querySelector(`[data-step-id="${st.id}"]`);
-    if (tileEl) removals.push(removeAnimated(tileEl));
-    if (rowEl) removals.push(removeAnimated(rowEl));
-  }
-
-  await Promise.all(removals);
-
-  if (dom.derivedTiles.children.length === 0) {
-    dom.derivedSection.classList.remove('has-items');
-  }
-  if (state.steps.length === 0) {
-    dom.historyWrapper.classList.remove('is-open');
-  }
-}
-
-async function clearCalculationsOnly() {
-  if (state.phase !== 'playing') return;
-  if (state.steps.length > 0) {
-    await undoFromStep(state.steps[0].id);
-  } else {
-    state.selectedA = null;
-    state.selectedOp = null;
-  }
+  renderNumbersOps();
   syncUI();
 }
 
-async function resetCalculations() {
-  if (state.phase !== 'playing') return;
+function clearCalculationsOnly() {
+  if (state.phase !== 'playing' || isNumbersRoundFinished()) return;
+  clearKbdBuffer();
+  clearFeedback();
+  state.steps = [];
+  state.tiles = state.tiles.filter((t) => !t.isDerived);
+  for (const t of state.tiles) t.used = false;
+  state.selectedA = null;
+  state.selectedOp = null;
+  renderNumbersOps();
+  syncUI();
+}
+
+function resetCalculations() {
   hideExactCelebration();
-  const hadTimerProgress = state.timerEnabled && state.timeLeft < getRoundSeconds();
-  if (
-    state.steps.length === 0 &&
-    state.selectedA === null &&
-    state.selectedOp === null &&
-    !hadTimerProgress
-  ) {
-    return;
-  }
+  hidePresenterVerdict();
+  clearKbdBuffer();
+  clearFeedback();
+  state.numbersAbandoned = false;
+  state.exactReached = false;
+  state.phase = 'playing';
+  state.steps = [];
+  state.tiles = state.tiles.filter((t) => !t.isDerived);
+  for (const t of state.tiles) t.used = false;
+  state.selectedA = null;
+  state.selectedOp = null;
 
-  if (state.steps.length > 0) {
-    await undoFromStep(state.steps[0].id);
-  } else {
-    state.selectedA = null;
-    state.selectedOp = null;
-  }
-
+  renderNumbersOps();
   // Reiniciar el temporizador automáticamente al reintentar
   if (state.timerEnabled) {
     resetTimer(true);
   }
+  syncPhaseUI();
   syncUI();
 }
 
@@ -2277,6 +2334,7 @@ function resetCurrentRound() {
    ========================================================================== */
 
 function syncUI() {
+  const finished = isNumbersRoundFinished();
   const allButtons = document.querySelectorAll('.tile-btn[data-tile-id]');
   for (const btn of allButtons) {
     const id = Number(btn.dataset.tileId);
@@ -2284,42 +2342,47 @@ function syncUI() {
     if (!tile) continue;
     btn.classList.toggle('is-used', tile.used);
     btn.classList.toggle('is-selected', state.selectedA === id);
-    btn.disabled = tile.used;
+    btn.disabled = tile.used || finished;
     btn.setAttribute('aria-pressed', state.selectedA === id ? 'true' : 'false');
   }
 
   for (const btn of dom.opBtns) {
     const active = btn.dataset.op === state.selectedOp;
     btn.classList.toggle('is-active', active);
+    btn.disabled = finished || state.phase === 'dealing';
     btn.setAttribute('aria-pressed', active ? 'true' : 'false');
   }
 
   const tileA = state.selectedA !== null ? getTile(state.selectedA) : null;
-  dom.slotA.textContent = tileA ? String(tileA.value) : '—';
+  const hasSelection = tileA !== null || state.selectedOp !== null;
+  const availableCount = state.tiles.filter((t) => !t.used).length;
+  const showActiveRow = !finished && state.phase !== 'dealing' && availableCount >= 2;
+
+  dom.numbersActiveRow.hidden = !showActiveRow;
+  dom.numbersActiveRow.classList.toggle('has-selection', hasSelection);
+  dom.btnActiveCancel.hidden = !hasSelection;
+
+  dom.slotA.textContent = tileA ? String(tileA.value) : (state.steps.length === 0 ? 'Toca una ficha' : '—');
   dom.slotA.classList.toggle('is-empty', !tileA);
   dom.slotA.classList.toggle('is-filled', Boolean(tileA));
+  dom.slotA.classList.toggle('is-hint', !tileA && state.steps.length === 0);
 
   dom.slotOp.textContent = state.selectedOp || '·';
   dom.slotOp.classList.toggle('is-empty', !state.selectedOp);
   dom.slotOp.classList.toggle('is-filled', Boolean(state.selectedOp));
+  dom.slotOp.hidden = !tileA && state.steps.length === 0;
   if (state.selectedOp) {
     dom.slotOp.dataset.op = state.selectedOp;
   } else {
     delete dom.slotOp.dataset.op;
   }
 
-  dom.slotB.textContent = '—';
+  dom.slotB.textContent = '?';
   dom.slotB.classList.add('is-empty');
   dom.slotB.classList.remove('is-filled');
+  dom.slotB.hidden = !tileA && state.steps.length === 0;
 
-  const hasSelection = state.selectedA !== null || state.selectedOp !== null;
-  const hasTimerElapsed = state.timerEnabled && state.timeLeft < getRoundSeconds();
-  dom.btnUndo.disabled = !hasSelection && state.steps.length === 0;
-  dom.btnClearOps.disabled = !hasSelection && state.steps.length === 0;
-  if (state.discipline === 'numbers') {
-    dom.btnRoundReset.disabled =
-      state.phase === 'dealing' || (!hasSelection && state.steps.length === 0 && !hasTimerElapsed);
-  }
+  dom.clearOpsWrap.hidden = finished || state.phase === 'dealing' || state.steps.length === 0;
 
   updateBestStatus();
 }
@@ -2372,8 +2435,11 @@ function updateBestStatus() {
 
   const derived = state.tiles.filter((t) => t.isDerived);
   if (derived.length === 0) {
-    dom.bestStatus.className = 'status-pill';
-    lastBestKey = '';
+    dom.numbersBestWrap.classList.remove('is-visible');
+    dom.numbersBestVal.textContent = '';
+    dom.numbersBestDelta.textContent = '';
+    dom.numbersBestDelta.className = 'numbers-best-delta';
+    dom.numbersTargetCapsule.classList.remove('is-exact', 'is-close');
     return;
   }
 
@@ -2387,27 +2453,34 @@ function updateBestStatus() {
     }
   }
 
-  const signedDiff = best - state.target;
-  if (signedDiff === 0) {
-    setBestCapsule(String(best), '✓ Exacto', 'is-exact');
+  dom.numbersBestVal.textContent = String(best);
+  dom.numbersBestWrap.classList.add('is-visible');
+  dom.numbersTargetCapsule.classList.toggle('is-exact', bestDiff === 0);
+  dom.numbersTargetCapsule.classList.toggle('is-close', bestDiff > 0 && bestDiff <= 10);
+
+  if (bestDiff === 0) {
+    dom.numbersBestDelta.textContent = '✓ Exacto';
+    dom.numbersBestDelta.className = 'numbers-best-delta is-visible is-exact';
   } else {
-    const signStr = signedDiff > 0 ? `+${signedDiff}` : `−${Math.abs(signedDiff)}`;
-    setBestCapsule(String(best), signStr, bestDiff <= 10 ? 'is-close' : '');
+    const signedDiff = best - state.target;
+    dom.numbersBestDelta.textContent = signedDiff > 0 ? `+${signedDiff}` : `−${Math.abs(signedDiff)}`;
+    dom.numbersBestDelta.className =
+      'numbers-best-delta is-visible' + (bestDiff <= 10 ? ' is-close' : '');
   }
 }
 
 function showFeedback(msg) {
   dom.exprFeedback.textContent = msg;
-  dom.exprBar.classList.remove('is-error');
-  void dom.exprBar.offsetWidth;
-  dom.exprBar.classList.add('is-error');
+  dom.numbersActiveRow.classList.remove('is-error');
+  void dom.numbersActiveRow.offsetWidth;
+  dom.numbersActiveRow.classList.add('is-error');
   clearTimeout(state.feedbackTimeout);
   state.feedbackTimeout = setTimeout(clearFeedback, 2200);
 }
 
 function clearFeedback() {
   dom.exprFeedback.textContent = '';
-  dom.exprBar.classList.remove('is-error');
+  dom.numbersActiveRow.classList.remove('is-error');
 }
 
 function showToast(msg, variant = 'default') {
@@ -2427,10 +2500,47 @@ function updateTimerVisual() {
   dom.timerProgress.style.strokeDasharray = String(RING_CIRCUMFERENCE);
   const isCircleFinished =
     state.phase === 'dealing' ||
-    (state.discipline === 'numbers' && state.exactReached) ||
+    (state.discipline === 'numbers' && (state.exactReached || state.numbersAbandoned)) ||
     (state.phase === 'playing' && state.timerEnabled && state.timeLeft === 0);
   dom.targetCircle.disabled = isCircleFinished;
   dom.targetCircle.classList.remove('is-welcome', 'is-paused', 'is-warning', 'is-urgent', 'is-exact');
+
+  // Update Cifras linear timer bar + pause button
+  if (state.discipline === 'numbers') {
+    const ratio = state.timerEnabled ? Math.max(0, state.timeLeft / totalSec) : 1;
+    dom.numbersTimerFill.style.transform = `scaleX(${ratio})`;
+    dom.numbersTimerFill.classList.remove('is-warning', 'is-urgent', 'is-exact', 'is-paused');
+    dom.btnNumbersPause.disabled =
+      state.phase === 'dealing' ||
+      state.exactReached ||
+      state.numbersAbandoned ||
+      (state.timerEnabled && state.timeLeft === 0);
+
+    if (state.exactReached) {
+      dom.numbersTimerLabel.textContent = '¡Exacto!';
+      dom.numbersTimerFill.style.transform = 'scaleX(1)';
+      dom.numbersTimerFill.classList.add('is-exact');
+    } else if (state.numbersAbandoned) {
+      dom.numbersTimerLabel.textContent = 'Abandonada';
+      dom.numbersTimerFill.classList.add('is-paused');
+    } else if (!state.timerEnabled) {
+      dom.numbersTimerLabel.textContent = state.phase === 'paused' ? 'En pausa' : '∞';
+      if (state.phase === 'paused') dom.numbersTimerFill.classList.add('is-paused');
+    } else if (state.phase === 'paused') {
+      dom.numbersTimerLabel.textContent = `Pausa · ${state.timeLeft}s`;
+      dom.numbersTimerFill.classList.add('is-paused');
+    } else {
+      dom.numbersTimerLabel.textContent = `${state.timeLeft}s`;
+      if (state.timeLeft <= 10 && state.timeLeft > 0) {
+        dom.numbersTimerFill.classList.add('is-urgent');
+      } else if (state.timeLeft <= 18 && state.timeLeft > 10) {
+        dom.numbersTimerFill.classList.add('is-warning');
+      } else if (state.timeLeft === 0) {
+        dom.numbersTimerFill.classList.add('is-paused');
+      }
+    }
+    return;
+  }
 
   if (state.discipline === 'letters') {
     dom.targetDisplay.textContent = state.timerEnabled ? `${state.timeLeft}s` : '10';
@@ -2635,7 +2745,10 @@ function startTimer() {
             announceLettersMaxOnTimeUp();
           }
         } else if (state.discipline === 'numbers' && !state.exactReached) {
+          renderNumbersOps();
           celebrateOptimalApproximationOnTimeUp();
+          syncPhaseUI();
+          syncUI();
         }
         return;
       }
@@ -2690,6 +2803,7 @@ function captureSession(discipline, mode) {
     nextTileId: state.nextTileId,
     nextStepId: state.nextStepId,
     exactReached: state.exactReached,
+    numbersAbandoned: state.numbersAbandoned,
     letterTiles: state.letterTiles.map((t) => ({ ...t })),
     wordSlots: state.wordSlots.map((s) => ({ ...s })),
     foundWords: state.foundWords.map((w) => ({ ...w })),
@@ -2717,6 +2831,7 @@ function restoreSession(snap) {
   state.nextTileId = snap.nextTileId;
   state.nextStepId = snap.nextStepId;
   state.exactReached = snap.exactReached;
+  state.numbersAbandoned = Boolean(snap.numbersAbandoned);
   state.letterTiles = (snap.letterTiles || []).map((t) => ({ ...t }));
   state.wordSlots = (snap.wordSlots || []).map((s) => ({ ...s }));
   state.foundWords = (snap.foundWords || []).map((w) => ({ ...w }));
@@ -2734,28 +2849,14 @@ function restoreSession(snap) {
     syncPhaseUI();
     syncLettersUI();
   } else {
-    dom.targetDisplay.textContent = state.target ? String(state.target) : '---';
+    dom.numbersTargetVal.textContent = state.target ? String(state.target) : '---';
 
     dom.baseTiles.innerHTML = '';
     for (const tile of state.tiles.filter((t) => !t.isDerived)) {
       dom.baseTiles.appendChild(createTileButton(tile));
     }
 
-    dom.derivedTiles.innerHTML = '';
-    const derivedTiles = state.tiles.filter((t) => t.isDerived);
-    for (const tile of derivedTiles) {
-      const btn = createTileButton(tile);
-      if (tile.value === state.target) btn.classList.add('is-exact-tile');
-      dom.derivedTiles.appendChild(btn);
-    }
-    dom.derivedSection.classList.toggle('has-items', derivedTiles.length > 0);
-
-    dom.historyList.innerHTML = '';
-    state.steps.forEach((step, idx) => {
-      dom.historyList.appendChild(createHistoryItem(step, idx + 1));
-    });
-    dom.historyWrapper.classList.toggle('is-open', state.steps.length > 0);
-
+    renderNumbersOps();
     syncPhaseUI();
     syncUI();
   }
@@ -3679,7 +3780,21 @@ function bindEvents() {
     btn.addEventListener('click', () => handleOperatorClick(btn.dataset.op));
   }
 
-  dom.btnUndo.addEventListener('click', undoLast);
+  dom.btnNumbersPause.addEventListener('click', () => {
+    ensureAudio();
+    handleCircleClick();
+  });
+  dom.btnPauseResume.addEventListener('click', () => {
+    ensureAudio();
+    handleCircleClick();
+  });
+  dom.btnPauseAbandon.addEventListener('click', abandonNumbersRound);
+  dom.btnActiveCancel.addEventListener('click', () => {
+    state.selectedA = null;
+    state.selectedOp = null;
+    clearFeedback();
+    syncUI();
+  });
   dom.btnClearOps.addEventListener('click', clearCalculationsOnly);
 
   document.addEventListener('pointerdown', () => ensureAudio(), { passive: true });
