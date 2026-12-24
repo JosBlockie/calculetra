@@ -3579,6 +3579,12 @@ kbd {
    Cifras v2 — Compact Linear Timer, Target Capsule, 6-Tile Row & Inline Ops
    ========================================================================== */
 
+.hero-stage[hidden],
+.bottom-actions[hidden],
+.expr-slot[hidden] {
+  display: none !important;
+}
+
 .numbers-hero {
   display: flex;
   flex-direction: column;
