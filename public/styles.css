@@ -3744,11 +3744,19 @@ kbd {
   display: inline-flex;
   align-items: baseline;
   gap: 6px;
-  justify-self: start;
   opacity: 0;
-  transform: translateX(-4px);
   transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
   min-width: 0;
+}
+
+.numbers-best-wrap.is-left {
+  justify-self: start;
+  transform: translateX(-4px);
+}
+
+.numbers-best-wrap.is-right {
+  justify-self: end;
+  transform: translateX(4px);
 }
 
 .numbers-best-wrap.is-visible {

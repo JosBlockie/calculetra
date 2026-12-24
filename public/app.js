@@ -84,7 +84,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.5.9';
+const APP_VERSION = '1.5.10';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -233,9 +233,10 @@ const dom = {
   numbersTimerFill: document.getElementById('numbers-timer-fill'),
   btnNumbersPause: document.getElementById('btn-numbers-pause'),
   numbersTargetCapsule: document.getElementById('numbers-target-capsule'),
-  numbersBestWrap: document.getElementById('numbers-best-wrap'),
-  numbersBestVal: document.getElementById('numbers-best-val'),
-  numbersBestDelta: document.getElementById('numbers-best-delta'),
+  numbersBestLeft: document.getElementById('numbers-best-left'),
+  numbersBestLeftVal: document.getElementById('numbers-best-left-val'),
+  numbersBestRight: document.getElementById('numbers-best-right'),
+  numbersBestRightVal: document.getElementById('numbers-best-right-val'),
   numbersTargetVal: document.getElementById('numbers-target-val'),
   numbersPauseOverlay: document.getElementById('numbers-pause-overlay'),
   numbersPauseTime: document.getElementById('numbers-pause-time'),
@@ -2435,10 +2436,10 @@ function updateBestStatus() {
 
   const derived = state.tiles.filter((t) => t.isDerived);
   if (derived.length === 0) {
-    dom.numbersBestWrap.classList.remove('is-visible');
-    dom.numbersBestVal.textContent = '';
-    dom.numbersBestDelta.textContent = '';
-    dom.numbersBestDelta.className = 'numbers-best-delta';
+    dom.numbersBestLeft.classList.remove('is-visible');
+    dom.numbersBestRight.classList.remove('is-visible');
+    dom.numbersBestLeftVal.textContent = '';
+    dom.numbersBestRightVal.textContent = '';
     dom.numbersTargetCapsule.classList.remove('is-exact', 'is-close');
     return;
   }
@@ -2453,19 +2454,24 @@ function updateBestStatus() {
     }
   }
 
-  dom.numbersBestVal.textContent = String(best);
-  dom.numbersBestWrap.classList.add('is-visible');
   dom.numbersTargetCapsule.classList.toggle('is-exact', bestDiff === 0);
   dom.numbersTargetCapsule.classList.toggle('is-close', bestDiff > 0 && bestDiff <= 10);
 
-  if (bestDiff === 0) {
-    dom.numbersBestDelta.textContent = '✓ Exacto';
-    dom.numbersBestDelta.className = 'numbers-best-delta is-visible is-exact';
+  if (best < state.target) {
+    dom.numbersBestLeftVal.textContent = String(best);
+    dom.numbersBestLeft.classList.add('is-visible');
+    dom.numbersBestRight.classList.remove('is-visible');
+    dom.numbersBestRightVal.textContent = '';
+  } else if (best > state.target) {
+    dom.numbersBestRightVal.textContent = String(best);
+    dom.numbersBestRight.classList.add('is-visible');
+    dom.numbersBestLeft.classList.remove('is-visible');
+    dom.numbersBestLeftVal.textContent = '';
   } else {
-    const signedDiff = best - state.target;
-    dom.numbersBestDelta.textContent = signedDiff > 0 ? `+${signedDiff}` : `−${Math.abs(signedDiff)}`;
-    dom.numbersBestDelta.className =
-      'numbers-best-delta is-visible' + (bestDiff <= 10 ? ' is-close' : '');
+    dom.numbersBestLeft.classList.remove('is-visible');
+    dom.numbersBestRight.classList.remove('is-visible');
+    dom.numbersBestLeftVal.textContent = '';
+    dom.numbersBestRightVal.textContent = '';
   }
 }
 

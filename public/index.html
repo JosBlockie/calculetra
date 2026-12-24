@@ -48,13 +48,13 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Calculetra">
   <link rel="manifest" href="/manifest.json">
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1.5.9">
-  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=1.5.9">
-  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1.5.9">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1.5.10">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=1.5.10">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1.5.10">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Google+Sans+Code:ital,wght@0,300..700;1,300..700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=1.5.9">
+  <link rel="stylesheet" href="/styles.css?v=1.5.10">
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -319,12 +319,15 @@
             </div>
 
             <div id="numbers-target-capsule" class="numbers-target-capsule" aria-live="polite">
-              <div id="numbers-best-wrap" class="numbers-best-wrap" aria-hidden="true">
-                <span id="numbers-best-val" class="numbers-best-val"></span>
+              <div id="numbers-best-left" class="numbers-best-wrap is-left" aria-hidden="true">
+                <span id="numbers-best-left-val" class="numbers-best-val"></span>
                 <span class="numbers-best-dots">···</span>
               </div>
               <span id="numbers-target-val" class="numbers-target-val">---</span>
-              <span id="numbers-best-delta" class="numbers-best-delta"></span>
+              <div id="numbers-best-right" class="numbers-best-wrap is-right" aria-hidden="true">
+                <span class="numbers-best-dots">···</span>
+                <span id="numbers-best-right-val" class="numbers-best-val"></span>
+              </div>
             </div>
           </div>
         </section>
@@ -535,7 +538,7 @@
       </a>
     </p>
     <p class="footer-version">
-      <button type="button" id="btn-version-reload" class="footer-version-btn" title="Recargar aplicación">v1.5.9 ↻</button>
+      <button type="button" id="btn-version-reload" class="footer-version-btn" title="Recargar aplicación">v1.5.10 ↻</button>
     </p>
   </footer>
 
@@ -667,7 +670,7 @@
         <div class="setting-row setting-row-divider">
           <div class="setting-info">
             <span class="setting-label">Aplicación</span>
-            <span id="settings-version-label" class="setting-desc">Versión v1.5.9</span>
+            <span id="settings-version-label" class="setting-desc">Versión v1.5.10</span>
           </div>
           <button type="button" id="btn-settings-reload" class="btn btn-soft-sm">
             Recargar app
@@ -788,6 +791,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="/app.js?v=1.5.9"></script>
+  <script type="module" src="/app.js?v=1.5.10"></script>
 </body>
 </html>
