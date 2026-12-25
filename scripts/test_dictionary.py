@@ -135,7 +135,7 @@ def main():
         len(missing_cont) == 0,
         f"Formas con continuation flags Hunspell presentes (faltan: {missing_cont})",
     )
-    reported = ["apache", "apaches", "trolearon", "troleaste", "troleaba", "troleando", "troleado", "pixelaron", "loguearon"]
+    reported = ["apache", "apaches", "jefazo", "jefaza", "jefazos", "jefazas", "trolearon", "troleaste", "troleaba", "troleando", "troleado", "pixelaron", "loguearon"]
     missing_rep = [w for w in reported if w not in word_set]
     check(
         len(missing_rep) == 0,

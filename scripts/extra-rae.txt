@@ -191,3 +191,7 @@ absenta
 absentas
 apache
 apaches
+jefazo
+jefaza
+jefazos
+jefazas

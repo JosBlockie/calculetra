@@ -572,6 +572,18 @@ select:focus-visible {
   display: block;
 }
 
+.vowel-prompt-collapsible.is-open {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  width: 100%;
+}
+
+.vowel-prompt-collapsible .collapsible-inner {
+  width: 100%;
+  max-width: 430px;
+}
+
 .collapsible-inner {
   padding: 2px;
 }

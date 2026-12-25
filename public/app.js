@@ -84,7 +84,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.5.14';
+const APP_VERSION = '1.5.15';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -895,8 +895,16 @@ function launchConfetti() {
 
   const colors = ['#4a90d9', '#b994ff', '#52d18a', '#eb5e28', '#fffcf2', '#f2c94c'];
   const particles = [];
-  const originX = w / 2;
-  const originY = h / 2;
+  let originX = w / 2;
+  let originY = h * 0.35;
+  const cardEl = dom.verdictWrapper?.classList.contains('is-open') ? dom.verdictCard : null;
+  if (cardEl) {
+    const rect = cardEl.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      originX = rect.left + rect.width / 2;
+      originY = rect.top + rect.height / 2;
+    }
+  }
 
   for (let i = 0; i < 110; i++) {
     // Upward burst originating right behind the centered celebration card
@@ -1473,8 +1481,6 @@ function getMaxPossibleLetterLength() {
 function celebrateIfMaxLetters(canonical) {
   const maxLen = getMaxPossibleLetterLength();
   if (maxLen > 0 && canonical.length >= maxLen) {
-    playFanfare();
-    launchConfetti();
     showPresenterVerdict({
       presenter: 'helena',
       variant: 'celebrate',
@@ -1484,6 +1490,8 @@ function celebrateIfMaxLetters(canonical) {
       showSolveBtn: true,
       solveLabel: 'Ver otras máximas →',
     });
+    playFanfare();
+    launchConfetti();
     return true;
   }
   return false;
@@ -2225,8 +2233,6 @@ function executeOperation(aId, op, bId) {
   if (outcome.result === state.target && !state.exactReached) {
     state.exactReached = true;
     stopTimer();
-    playFanfare();
-    launchConfetti();
     const usedSec = getRoundSeconds() - state.timeLeft;
     showPresenterVerdict({
       presenter: 'david',
@@ -2236,6 +2242,8 @@ function executeOperation(aId, op, bId) {
         ? `Has clavado el ${state.target} en ${usedSec} segundos.`
         : `Has clavado el ${state.target}.`,
     });
+    playFanfare();
+    launchConfetti();
   }
 
   renderNumbersOps();
@@ -2669,8 +2677,6 @@ function celebrateOptimalApproximationOnTimeUp() {
       if (state.discipline !== 'numbers' || state.target !== targetSnapshot || state.phase !== 'playing') {
         return;
       }
-      playFanfare();
-      launchConfetti();
       showPresenterVerdict({
         presenter: 'david',
         variant: 'celebrate',
@@ -2679,6 +2685,8 @@ function celebrateOptimalApproximationOnTimeUp() {
         showSolveBtn: true,
         solveLabel: 'Ver desarrollo →',
       });
+      playFanfare();
+      launchConfetti();
     }, 450);
     return;
   }
