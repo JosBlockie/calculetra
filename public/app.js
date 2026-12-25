@@ -84,7 +84,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.5.11';
+const APP_VERSION = '1.5.12';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -1842,9 +1842,15 @@ function loadBoard(target, numbers, { phase = 'playing', startTimer = true } = {
 function createTileButton(tile) {
   const btn = document.createElement('button');
   btn.type = 'button';
+  const valStr = String(tile.value);
   btn.className = tile.isDerived ? 'tile-btn op-result-tile' : 'tile-btn';
+  if (!tile.isDerived && valStr.length >= 3) {
+    btn.classList.add('is-three-digits');
+  } else if (tile.isDerived && valStr.length >= 4) {
+    btn.classList.add('is-wide-num');
+  }
   btn.dataset.tileId = String(tile.id);
-  btn.textContent = String(tile.value);
+  btn.textContent = valStr;
   btn.setAttribute('aria-label', `Ficha ${tile.value}`);
   btn.addEventListener('click', () => handleTileClick(tile.id));
   return btn;

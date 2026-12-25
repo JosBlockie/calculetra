@@ -3914,11 +3914,12 @@ kbd {
 }
 
 .numbers-board-v2 .tile-btn {
-  height: 52px;
+  height: 58px;
   padding: 0 2px;
   border-radius: 12px;
-  font-size: clamp(1.1rem, 4.4vw, 1.55rem);
+  font-size: clamp(1.6rem, 6.4vw, 1.95rem);
   font-weight: 700;
+  letter-spacing: -0.04em;
   border: 1.5px solid transparent;
   background: var(--accent);
   color: #fffcf2;
@@ -3930,6 +3931,11 @@ kbd {
     color var(--dur-fast) var(--ease-out),
     opacity var(--dur-fast) var(--ease-out),
     box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.numbers-board-v2 .tile-btn.is-three-digits {
+  font-size: clamp(1.25rem, 5vw, 1.65rem);
+  letter-spacing: -0.06em;
 }
 
 .numbers-board-v2 .tile-btn:hover:not(:disabled) {
@@ -4070,11 +4076,16 @@ kbd {
 
 .numbers-board-v2 .op-result-tile {
   flex-shrink: 0;
-  min-width: 56px;
-  height: 40px;
+  min-width: 58px;
+  height: 44px;
   padding: 0 11px;
   border-radius: 11px;
-  font-size: clamp(1rem, 4vw, 1.32rem);
+  font-size: clamp(1.25rem, 4.8vw, 1.55rem);
+}
+
+.numbers-board-v2 .op-result-tile.is-wide-num {
+  font-size: clamp(1rem, 3.8vw, 1.28rem);
+  letter-spacing: -0.04em;
 }
 
 /* Active (in-progress) operation row */
@@ -4191,7 +4202,7 @@ kbd {
   }
 
   .numbers-board-v2 .tile-btn {
-    height: 48px;
+    height: 54px;
     border-radius: 10px;
   }
 
@@ -4201,21 +4212,21 @@ kbd {
   }
 
   .numbers-ops-pad .op-btn {
-    height: 48px;
+    height: 50px;
     border-radius: 11px;
-    font-size: 1.6rem;
+    font-size: 1.65rem;
   }
 
   .op-row-capsule {
-    min-height: 48px;
+    min-height: 52px;
     gap: 6px;
     padding: 5px 6px;
   }
 
   .numbers-board-v2 .op-result-tile {
-    min-width: 48px;
-    height: 36px;
-    padding: 0 8px;
+    min-width: 52px;
+    height: 40px;
+    padding: 0 9px;
   }
 
   .numbers-target-capsule {
