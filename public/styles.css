@@ -3582,6 +3582,10 @@ kbd {
   overflow: hidden;
 }
 
+.numbers-timer-track[hidden] {
+  display: none !important;
+}
+
 .numbers-timer-fill {
   width: 100%;
   height: 100%;

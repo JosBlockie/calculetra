@@ -84,7 +84,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.5.15';
+const APP_VERSION = '1.5.16';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -231,6 +231,7 @@ const dom = {
 
   numbersHero: document.getElementById('numbers-hero'),
   numbersTimerLabel: document.getElementById('numbers-timer-label'),
+  numbersTimerTrack: document.getElementById('numbers-timer-track'),
   numbersTimerFill: document.getElementById('numbers-timer-fill'),
   btnNumbersPause: document.getElementById('btn-numbers-pause'),
   numbersTargetCapsule: document.getElementById('numbers-target-capsule'),
@@ -2556,6 +2557,7 @@ function updateTimerVisual() {
     const ratio = state.timerEnabled ? Math.max(0, state.timeLeft / totalSec) : 1;
     dom.numbersTimerFill.style.transform = `scaleX(${ratio})`;
     dom.numbersTimerFill.classList.remove('is-warning', 'is-urgent', 'is-exact', 'is-paused');
+    dom.numbersTimerTrack.hidden = !state.timerEnabled;
     dom.btnNumbersPause.hidden = !state.timerEnabled;
     dom.btnNumbersPause.disabled =
       state.phase === 'dealing' ||
