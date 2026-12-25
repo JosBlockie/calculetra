@@ -3672,6 +3672,10 @@ kbd {
     opacity var(--dur-fast) var(--ease-out);
 }
 
+.numbers-pause-btn[hidden] {
+  display: none !important;
+}
+
 .numbers-pause-btn:hover:not(:disabled) {
   background: rgba(var(--accent-rgb), 0.22);
   transform: scale(1.05);
@@ -4233,4 +4237,22 @@ kbd {
     min-height: 56px;
     padding: 6px 14px;
   }
+}
+
+.numbers-finish-wrap {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.numbers-finish-wrap[hidden] {
+  display: none !important;
+}
+
+.numbers-finish-btn {
+  width: 100%;
+  max-width: 320px;
+  height: 46px;
+  font-size: 0.92rem;
 }

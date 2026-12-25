@@ -84,7 +84,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.5.12';
+const APP_VERSION = '1.5.13';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -116,6 +116,7 @@ const state = {
   nextStepId: 1,
   exactReached: false,
   numbersAbandoned: false,
+  numbersFinishedManually: false,
   // Letters state
   letterTiles: [], // { id, char, used }
   wordSlots: [], // { tileId, char }
@@ -242,6 +243,8 @@ const dom = {
   numbersPauseTime: document.getElementById('numbers-pause-time'),
   btnPauseResume: document.getElementById('btn-pause-resume'),
   btnPauseAbandon: document.getElementById('btn-pause-abandon'),
+  numbersFinishWrap: document.getElementById('numbers-finish-wrap'),
+  btnNumbersFinish: document.getElementById('btn-numbers-finish'),
 
   bestStatus: document.getElementById('best-status'),
   bestValue: document.getElementById('best-value'),
@@ -1794,6 +1797,7 @@ function isNumbersRoundFinished() {
     state.discipline === 'numbers' &&
     (state.exactReached ||
       state.numbersAbandoned ||
+      state.numbersFinishedManually ||
       (state.phase === 'playing' && state.timerEnabled && state.timeLeft === 0))
   );
 }
@@ -1812,6 +1816,7 @@ function loadBoard(target, numbers, { phase = 'playing', startTimer = true } = {
   state.selectedOp = null;
   state.exactReached = false;
   state.numbersAbandoned = false;
+  state.numbersFinishedManually = false;
   state.tiles = numbers.map((val) => ({
     id: state.nextTileId++,
     value: val,
@@ -1998,6 +2003,9 @@ function syncPhaseUI() {
   // - In Cifras: hidden during play/deal/pause; revealed with all 3 buttons when finished (0s, Exact, or Abandoned)
   // - In Letras: always visible as before
   const isDealing = state.phase === 'dealing';
+  const showInfiniteFinish =
+    !isLetters && !state.timerEnabled && state.phase === 'playing' && !numbersFinished;
+  dom.numbersFinishWrap.hidden = !showInfiniteFinish;
   dom.bottomActions.hidden = !isLetters && !numbersFinished;
   dom.btnSolve.disabled = isDealing;
   dom.btnPrimaryRound.disabled = isDealing;
@@ -2075,6 +2083,20 @@ function abandonNumbersRound() {
     title: 'Ronda abandonada',
     body: 'Puedes consultar la solución, reiniciar estas cifras o sacar una tirada nueva.',
   });
+  syncPhaseUI();
+  syncUI();
+}
+
+function finishInfiniteNumbersRound() {
+  if (state.discipline !== 'numbers' || state.timerEnabled || isNumbersRoundFinished()) return;
+  stopTimer();
+  state.numbersFinishedManually = true;
+  state.phase = 'playing';
+  state.selectedA = null;
+  state.selectedOp = null;
+  clearFeedback();
+  renderNumbersOps();
+  celebrateOptimalApproximationOnTimeUp();
   syncPhaseUI();
   syncUI();
 }
@@ -2311,6 +2333,7 @@ function resetCalculations() {
   clearKbdBuffer();
   clearFeedback();
   state.numbersAbandoned = false;
+  state.numbersFinishedManually = false;
   state.exactReached = false;
   state.phase = 'playing';
   state.steps = [];
@@ -2447,6 +2470,7 @@ function updateBestStatus() {
     dom.numbersBestLeftVal.textContent = '';
     dom.numbersBestRightVal.textContent = '';
     dom.numbersTargetCapsule.classList.remove('is-exact', 'is-close');
+    dom.btnNumbersFinish.textContent = 'Terminar ronda';
     return;
   }
 
@@ -2459,6 +2483,8 @@ function updateBestStatus() {
       best = t.value;
     }
   }
+
+  dom.btnNumbersFinish.textContent = `Plantarme con ${best}`;
 
   dom.numbersTargetCapsule.classList.toggle('is-exact', bestDiff === 0);
   dom.numbersTargetCapsule.classList.toggle('is-close', bestDiff > 0 && bestDiff <= 10);
@@ -2522,10 +2548,12 @@ function updateTimerVisual() {
     const ratio = state.timerEnabled ? Math.max(0, state.timeLeft / totalSec) : 1;
     dom.numbersTimerFill.style.transform = `scaleX(${ratio})`;
     dom.numbersTimerFill.classList.remove('is-warning', 'is-urgent', 'is-exact', 'is-paused');
+    dom.btnNumbersPause.hidden = !state.timerEnabled;
     dom.btnNumbersPause.disabled =
       state.phase === 'dealing' ||
       state.exactReached ||
       state.numbersAbandoned ||
+      state.numbersFinishedManually ||
       (state.timerEnabled && state.timeLeft === 0);
 
     if (state.exactReached) {
@@ -2535,9 +2563,11 @@ function updateTimerVisual() {
     } else if (state.numbersAbandoned) {
       dom.numbersTimerLabel.textContent = 'Abandonada';
       dom.numbersTimerFill.classList.add('is-paused');
+    } else if (state.numbersFinishedManually) {
+      dom.numbersTimerLabel.textContent = 'Ronda terminada';
+      dom.numbersTimerFill.classList.add('is-paused');
     } else if (!state.timerEnabled) {
-      dom.numbersTimerLabel.textContent = state.phase === 'paused' ? 'En pausa' : '∞';
-      if (state.phase === 'paused') dom.numbersTimerFill.classList.add('is-paused');
+      dom.numbersTimerLabel.textContent = '∞ Tiempo infinito';
     } else if (state.phase === 'paused') {
       dom.numbersTimerLabel.textContent = `Pausa · ${state.timeLeft}s`;
       dom.numbersTimerFill.classList.add('is-paused');
@@ -2612,7 +2642,7 @@ function celebrateOptimalApproximationOnTimeUp() {
     showPresenterVerdict({
       presenter: 'david',
       variant: 'warn',
-      title: '¡Tiempo agotado!',
+      title: state.timerEnabled ? '¡Tiempo agotado!' : 'Ronda terminada',
       body: sol.exact
         ? `Se podía llegar al ${state.target} exacto.`
         : `No había exacto; lo más cerca era ${sol.bestValue} (a ${sol.diff}).`,
@@ -2816,6 +2846,7 @@ function captureSession(discipline, mode) {
     nextStepId: state.nextStepId,
     exactReached: state.exactReached,
     numbersAbandoned: state.numbersAbandoned,
+    numbersFinishedManually: state.numbersFinishedManually,
     letterTiles: state.letterTiles.map((t) => ({ ...t })),
     wordSlots: state.wordSlots.map((s) => ({ ...s })),
     foundWords: state.foundWords.map((w) => ({ ...w })),
@@ -2844,6 +2875,7 @@ function restoreSession(snap) {
   state.nextStepId = snap.nextStepId;
   state.exactReached = snap.exactReached;
   state.numbersAbandoned = Boolean(snap.numbersAbandoned);
+  state.numbersFinishedManually = Boolean(snap.numbersFinishedManually);
   state.letterTiles = (snap.letterTiles || []).map((t) => ({ ...t }));
   state.wordSlots = (snap.wordSlots || []).map((s) => ({ ...s }));
   state.foundWords = (snap.foundWords || []).map((w) => ({ ...w }));
@@ -3632,6 +3664,7 @@ function bindEvents() {
     } else {
       updateTimerVisual();
     }
+    syncPhaseUI();
   });
 
   dom.settingAskVowels.addEventListener('change', () => {
@@ -3801,6 +3834,7 @@ function bindEvents() {
     handleCircleClick();
   });
   dom.btnPauseAbandon.addEventListener('click', abandonNumbersRound);
+  dom.btnNumbersFinish.addEventListener('click', finishInfiniteNumbersRound);
   dom.btnActiveCancel.addEventListener('click', () => {
     state.selectedA = null;
     state.selectedOp = null;
