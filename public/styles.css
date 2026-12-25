@@ -239,9 +239,7 @@ select:focus-visible {
   display: flex;
   align-items: center;
   gap: 8px;
-  transition:
-    opacity var(--dur-fast) var(--ease-out),
-    transform var(--dur-fast) var(--ease-out);
+  transition: opacity var(--dur-fast) var(--ease-out);
 }
 
 [data-scene="home"] .topbar-nav,
@@ -249,7 +247,6 @@ select:focus-visible {
   opacity: 0;
   pointer-events: none;
   visibility: hidden;
-  transform: translateY(-4px);
 }
 
 .home-brand-btn {
@@ -568,26 +565,14 @@ select:focus-visible {
    ========================================================================== */
 
 .collapsible {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  margin-bottom: -16px;
-  pointer-events: none;
-  transition:
-    grid-template-rows var(--dur-slow) var(--ease-out),
-    opacity var(--dur-med) var(--ease-in-out),
-    margin-bottom var(--dur-slow) var(--ease-out);
+  display: none;
 }
 
 .collapsible.is-open {
-  grid-template-rows: 1fr;
-  opacity: 1;
-  margin-bottom: 0;
-  pointer-events: auto;
+  display: block;
 }
 
 .collapsible-inner {
-  overflow: hidden;
   padding: 2px;
 }
 
@@ -872,22 +857,14 @@ select:focus-visible {
    ========================================================================== */
 
 .game-stage {
-  display: grid;
-  grid-template-rows: 1fr;
-  opacity: 1;
-  transition:
-    grid-template-rows var(--dur-slow) var(--ease-out),
-    opacity var(--dur-med) var(--ease-in-out);
+  display: block;
 }
 
 .game-stage.is-hidden-stage {
-  grid-template-rows: 0fr;
-  opacity: 0;
-  pointer-events: none;
+  display: none;
 }
 
 .game-stage-inner {
-  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -2495,22 +2472,6 @@ select:focus-visible {
   place-items: center;
   width: 100%;
   padding: 6px 0 8px;
-  opacity: 1;
-  transition:
-    display var(--dur-med),
-    opacity var(--dur-med) var(--ease-out);
-  transition-behavior: allow-discrete;
-}
-
-@starting-style {
-  .welcome-overlay {
-    opacity: 0;
-  }
-}
-
-.welcome-overlay:where([hidden], [data-closing]) {
-  opacity: 0;
-  pointer-events: none;
 }
 
 .welcome-overlay[hidden] {
@@ -2533,25 +2494,6 @@ select:focus-visible {
   flex-direction: column;
   align-items: center;
   gap: 16px;
-  opacity: 1;
-  transform: translateY(0) scale(1);
-  transition:
-    display var(--dur-med),
-    opacity var(--dur-med) var(--ease-out),
-    transform var(--dur-med) var(--ease-out);
-  transition-behavior: allow-discrete;
-}
-
-@starting-style {
-  .welcome-card {
-    opacity: 0;
-    transform: translateY(10px) scale(0.96);
-  }
-}
-
-.welcome-card:where([hidden], [data-closing]) {
-  opacity: 0;
-  transform: translateY(-6px) scale(0.95);
 }
 
 .welcome-card[hidden] {

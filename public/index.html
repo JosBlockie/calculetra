@@ -48,13 +48,13 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Calculetra">
   <link rel="manifest" href="/manifest.json">
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1.5.13">
-  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=1.5.13">
-  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1.5.13">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1.5.14">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=1.5.14">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1.5.14">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Google+Sans+Code:ital,wght@0,300..700;1,300..700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=1.5.13">
+  <link rel="stylesheet" href="/styles.css?v=1.5.14">
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -290,8 +290,8 @@
       </div>
     </section>
 
-    <!-- Contenedor de juego (se repliega suavemente mientras configuras En directo) -->
-    <div id="game-stage" class="game-stage">
+    <!-- Contenedor de juego (oculto desde el inicio hasta entrar a una escena de juego) -->
+    <div id="game-stage" class="game-stage is-hidden-stage" inert>
       <div class="game-stage-inner">
         <!-- Cabecera compacta de Cifras: barra de tiempo + pausa + cápsula de objetivo -->
         <section class="numbers-hero" id="numbers-hero" aria-label="Cronómetro y número objetivo">
@@ -545,7 +545,7 @@
       </a>
     </p>
     <p class="footer-version">
-      <button type="button" id="btn-version-reload" class="footer-version-btn" title="Recargar aplicación">v1.5.13 ↻</button>
+      <button type="button" id="btn-version-reload" class="footer-version-btn" title="Recargar aplicación">v1.5.14 ↻</button>
     </p>
   </footer>
 
@@ -677,7 +677,7 @@
         <div class="setting-row setting-row-divider">
           <div class="setting-info">
             <span class="setting-label">Aplicación</span>
-            <span id="settings-version-label" class="setting-desc">Versión v1.5.13</span>
+            <span id="settings-version-label" class="setting-desc">Versión v1.5.14</span>
           </div>
           <button type="button" id="btn-settings-reload" class="btn btn-soft-sm">
             Recargar app
@@ -798,6 +798,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="/app.js?v=1.5.13"></script>
+  <script type="module" src="/app.js?v=1.5.14"></script>
 </body>
 </html>
