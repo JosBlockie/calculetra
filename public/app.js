@@ -1,5 +1,12 @@
 import { solveNumbers } from './solver.js';
 import {
+  computeNumbersOp,
+  createRoundClock,
+  getRemainingDeckCounts,
+  removeStepWithCascade,
+  validateLiveNumbersInput,
+} from './game-rules.js';
+import {
   drawTenLetters,
   isAccentableVowel,
   isDictionaryLoaded,
@@ -131,6 +138,10 @@ const state = {
   soundEnabled: true,
   timerRunning: false,
   timeLeft: NUMBERS_SECONDS,
+  remainingMs: NUMBERS_SECONDS * 1000,
+  clock: createRoundClock(NUMBERS_SECONDS),
+  roundToken: 0,
+  solverRequestToken: 0,
   timerInterval: null,
   subTickTimeouts: [],
   countdownTimer: null,
@@ -814,6 +825,8 @@ function showPresenterVerdict({
   showSolveBtn = false,
   solveLabel = 'Ver solución →',
   raeWord = '',
+  retryLabel = '',
+  onRetry = null,
 }) {
   if (!dom.verdictWrapper) return;
   const isHelena = presenter === 'helena';
@@ -824,6 +837,14 @@ function showPresenterVerdict({
   dom.verdictBody.textContent = body;
 
   dom.verdictActions.innerHTML = '';
+  if (retryLabel && typeof onRetry === 'function') {
+    const retryBtn = document.createElement('button');
+    retryBtn.type = 'button';
+    retryBtn.className = 'verdict-chip-btn is-accent';
+    retryBtn.textContent = retryLabel;
+    retryBtn.addEventListener('click', onRetry);
+    dom.verdictActions.appendChild(retryBtn);
+  }
   if (showSolveBtn) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -1195,7 +1216,7 @@ async function checkViableLettersRack() {
   if (state.discipline !== 'letters' || state.phase !== 'playing') return;
   const rack = state.letterTiles.map((t) => t.char);
   if (rack.length === 0) return;
-  const rackKey = rack.join('');
+  const token = state.roundToken;
 
   if (!isDictionaryLoaded()) {
     try {
@@ -1205,20 +1226,29 @@ async function checkViableLettersRack() {
     }
   }
 
-  // Asegurar que seguimos en la misma ronda/tirada tras cargar el diccionario
-  if (state.discipline !== 'letters' || state.phase !== 'playing') return;
-  if (state.letterTiles.map((t) => t.char).join('') !== rackKey) return;
+  // Asegurar que seguimos en la misma ronda vigente tras cargar el diccionario
+  if (token !== state.roundToken || state.discipline !== 'letters' || state.phase !== 'playing') {
+    return;
+  }
 
   const res = solveLetters(rack, 1, 5);
   if (res.bestLength < 5) {
+    if (state.mode === 'live') {
+      // En modo Directo no detenemos el reloj de la televisión; avisamos sin bloquear la ronda
+      showWordFeedback('No encontramos palabras de 5+ letras en nuestro diccionario; sigue la ronda de la tele.', false, {
+        persist: true,
+      });
+      return;
+    }
     stopTimer();
+    state.clock.consumeEndOnce();
     state.lettersRevealed = true;
     clearWordFeedback();
     showPresenterVerdict({
       presenter: 'helena',
       variant: 'warn',
       title: 'Sin palabras de 5 o más letras',
-      body: 'Con estas 10 letras no se puede formar ninguna palabra de 5 o más letras en la RAE. Hemos parado el tiempo para que puedas hacer una tirada nueva.',
+      body: 'No encontramos palabras de 5 o más letras en nuestro diccionario con estas 10 letras. Hemos parado el tiempo para que puedas hacer una tirada nueva.',
       showSolveBtn: false,
     });
     syncLettersUI();
@@ -1233,6 +1263,7 @@ function ensureLettersDictionary() {
 }
 
 function loadLettersBoard(letters, { phase = 'playing', startTimer = true } = {}) {
+  state.roundToken++;
   hidePresenterVerdict();
   clearWordFeedback();
   state.phase = phase;
@@ -1275,6 +1306,7 @@ function renderLetterTiles() {
 
 function handleLetterTileClick(tileId, forcedChar = null) {
   if (state.phase !== 'playing' || state.discipline !== 'letters') return;
+  if (isClockExpiredNow()) return;
   clearWordFeedback();
 
   const tile = state.letterTiles.find((t) => t.id === tileId);
@@ -1376,7 +1408,9 @@ function clearCurrentWord() {
 
 function resetLettersRound() {
   if (state.phase !== 'playing' || state.discipline !== 'letters') return;
+  state.roundToken++;
   hideExactCelebration();
+  hidePresenterVerdict();
   clearWordFeedback();
   state.accentArmed = false;
   for (const tile of state.letterTiles) {
@@ -1500,14 +1534,24 @@ function celebrateIfMaxLetters(canonical) {
 
 async function announceLettersMaxOnTimeUp() {
   if (state.discipline !== 'letters') return;
+  const token = state.roundToken;
   if (!isDictionaryLoaded()) {
     try {
       await loadDictionary(`/words-es.txt?v=${APP_VERSION}`);
     } catch {
+      if (token !== state.roundToken) return;
+      showPresenterVerdict({
+        presenter: 'helena',
+        variant: 'warn',
+        title: 'No hemos podido comprobar la ronda',
+        body: 'No hemos podido cargar nuestro diccionario. Inténtalo de nuevo.',
+        retryLabel: 'Reintentar',
+        onRetry: () => announceLettersMaxOnTimeUp(),
+      });
       return;
     }
   }
-  if (state.discipline !== 'letters') return;
+  if (token !== state.roundToken || state.discipline !== 'letters') return;
   const top = getLettersTopSolutions(3);
   const maxLen = top.bestLength || 0;
   if (maxLen <= 0) return;
@@ -1559,16 +1603,33 @@ async function announceLettersMaxOnTimeUp() {
 async function evaluateDeferredWord(wordToCheck) {
   const rawWord = (wordToCheck || '').trim();
   if (rawWord.length < 2) return;
+  const token = state.roundToken;
 
   if (!isDictionaryLoaded()) {
-    showWordFeedback('Cargando diccionario…');
+    showWordFeedback('Cargando diccionario…', false, { persist: true });
     try {
       await loadDictionary(`/words-es.txt?v=${APP_VERSION}`);
     } catch {
-      showWordFeedback('Error al cargar el diccionario');
+      if (token !== state.roundToken) return;
+      // Conservamos la palabra y permitimos reintentar sin penalizar al jugador
+      state.lockedWord = rawWord;
+      state.rejectedWord = null;
+      state.lettersRevealed = false;
+      clearWordFeedback();
+      showPresenterVerdict({
+        presenter: 'helena',
+        variant: 'warn',
+        title: 'No hemos podido comprobar tu palabra',
+        body: `Conservamos «${rawWord.toUpperCase()}». Inténtalo de nuevo cuando vuelva la conexión.`,
+        retryLabel: 'Reintentar',
+        onRetry: () => evaluateDeferredWord(rawWord),
+      });
+      syncLettersUI();
       return;
     }
   }
+
+  if (token !== state.roundToken || state.discipline !== 'letters') return;
 
   state.lettersRevealed = true;
   stopTimer();
@@ -1598,11 +1659,12 @@ async function evaluateDeferredWord(wordToCheck) {
       showPresenterVerdict({
         presenter: 'helena',
         variant: 'warn',
-        title: `«${rawWord.toUpperCase()}» no está en la RAE`,
+        title: 'No encontramos esta palabra en nuestro diccionario',
         body:
           maxLen > 0
-            ? `En esta tirada podías formar palabras de hasta ${maxLen} letras${ex}.`
-            : 'No figura en el diccionario.',
+            ? `«${rawWord.toUpperCase()}» no figura en nuestro diccionario. En esta tirada había palabras de hasta ${maxLen} letras${ex}.`
+            : `«${rawWord.toUpperCase()}» no figura en nuestro diccionario.`,
+        raeWord: rawWord,
         showSolveBtn: true,
         solveLabel: 'Ver palabras válidas →',
       });
@@ -1625,8 +1687,8 @@ async function evaluateDeferredWord(wordToCheck) {
       maxLen > 0 && diff > 0
         ? `Te quedaste a ${diff} del máximo de ${maxLen} letras${ex}.`
         : canonical.length < 5
-          ? 'Es válida en la RAE (en el programa puntúan desde 5 letras).'
-          : 'Palabra válida en el diccionario.';
+          ? 'Palabra válida en nuestro diccionario (en el programa puntúan desde 5 letras).'
+          : 'Palabra válida en nuestro diccionario.';
     showPresenterVerdict({
       presenter: 'helena',
       variant: 'info',
@@ -1642,6 +1704,7 @@ async function evaluateDeferredWord(wordToCheck) {
 
 async function submitCurrentWord() {
   if (state.phase !== 'playing' || state.discipline !== 'letters') return;
+  if (isClockExpiredNow()) return;
 
   const currentRaw = state.wordSlots.map((s) => s.char).join('');
 
@@ -1679,16 +1742,20 @@ async function submitCurrentWord() {
 
   // Modo entrenar (validar sobre la marcha)
   if (currentRaw.length < 2) return;
+  const token = state.roundToken;
 
   if (!isDictionaryLoaded()) {
-    showWordFeedback('Cargando diccionario…');
+    showWordFeedback('Cargando diccionario…', false, { persist: true });
     try {
       await loadDictionary(`/words-es.txt?v=${APP_VERSION}`);
     } catch {
-      showWordFeedback('Error al cargar el diccionario');
+      if (token !== state.roundToken) return;
+      showWordFeedback('No hemos podido comprobar tu palabra. Inténtalo de nuevo');
       return;
     }
   }
+
+  if (token !== state.roundToken || state.discipline !== 'letters' || state.phase !== 'playing') return;
 
   const check = validateWord(currentRaw, { requireAccents: state.requireAccents });
 
@@ -1698,7 +1765,7 @@ async function submitCurrentWord() {
     } else if (check.reason === 'short') {
       showWordFeedback('Escribe al menos 2 letras');
     } else {
-      showWordFeedback(`«${currentRaw}» no está en el diccionario`);
+      showWordFeedback('No encontramos esta palabra en nuestro diccionario');
     }
     return;
   }
@@ -1812,6 +1879,7 @@ function isNumbersRoundFinished() {
 }
 
 function loadBoard(target, numbers, { phase = 'playing', startTimer = true } = {}) {
+  state.roundToken++;
   hidePresenterVerdict();
   clearKbdBuffer();
   clearFeedback();
@@ -2120,6 +2188,7 @@ function getTile(id) {
 
 function handleTileClick(tileId) {
   if (state.phase !== 'playing' || isNumbersRoundFinished()) return;
+  if (isClockExpiredNow()) return;
   clearKbdBuffer();
   clearFeedback();
 
@@ -2149,6 +2218,7 @@ function handleTileClick(tileId) {
 
 function handleOperatorClick(op) {
   if (state.phase !== 'playing' || isNumbersRoundFinished()) return;
+  if (isClockExpiredNow()) return;
   if (state.kbdBuffer) {
     commitKbdBuffer();
   }
@@ -2171,24 +2241,7 @@ function handleOperatorClick(op) {
 }
 
 function compute(a, op, b) {
-  switch (op) {
-    case '+':
-      return { ok: true, result: a + b };
-    case '−':
-      if (a - b <= 0) {
-        return { ok: false, reason: 'El resultado debe ser mayor que 0' };
-      }
-      return { ok: true, result: a - b };
-    case '×':
-      return { ok: true, result: a * b };
-    case '÷':
-      if (b === 0 || a % b !== 0) {
-        return { ok: false, reason: 'Solo divisiones exactas' };
-      }
-      return { ok: true, result: a / b };
-    default:
-      return { ok: false, reason: 'Operación no válida' };
-  }
+  return computeNumbersOp(a, op, b);
 }
 
 function executeOperation(aId, op, bId) {
@@ -2278,35 +2331,11 @@ function removeStepCascade(stepId) {
   clearKbdBuffer();
   clearFeedback();
 
-  if (!state.steps.some((s) => s.id === stepId)) return;
+  const { tiles, steps, removedTileIds } = removeStepWithCascade(state.tiles, state.steps, stepId);
+  if (removedTileIds.size === 0) return;
 
-  // Cascade: remove this step AND any later step that consumes a removed step's result tile
-  const removedStepIds = new Set([stepId]);
-  const removedTileIds = new Set();
-  for (const st of state.steps) {
-    if (removedStepIds.has(st.id) || removedTileIds.has(st.aId) || removedTileIds.has(st.bId)) {
-      removedStepIds.add(st.id);
-      removedTileIds.add(st.resultTileId);
-    }
-  }
-
-  const removedSteps = state.steps.filter((s) => removedStepIds.has(s.id));
-  state.steps = state.steps.filter((s) => !removedStepIds.has(s.id));
-
-  // Free all input tiles that still exist
-  for (let i = removedSteps.length - 1; i >= 0; i--) {
-    const st = removedSteps[i];
-    if (!removedTileIds.has(st.aId)) {
-      const tA = getTile(st.aId);
-      if (tA) tA.used = false;
-    }
-    if (!removedTileIds.has(st.bId)) {
-      const tB = getTile(st.bId);
-      if (tB) tB.used = false;
-    }
-  }
-
-  state.tiles = state.tiles.filter((t) => !removedTileIds.has(t.id));
+  state.tiles = tiles;
+  state.steps = steps;
 
   if (removedTileIds.has(state.selectedA)) {
     state.selectedA = null;
@@ -2337,6 +2366,7 @@ function clearCalculationsOnly() {
 }
 
 function resetCalculations() {
+  state.roundToken++;
   hideExactCelebration();
   hidePresenterVerdict();
   clearKbdBuffer();
@@ -2727,95 +2757,139 @@ function stopTimer() {
   clearInterval(state.timerInterval);
   clearSubTickTimeouts();
   state.timerInterval = null;
+  state.remainingMs = state.clock.pause(performance.now());
+  state.timeLeft = state.remainingMs <= 0 ? 0 : Math.ceil(state.remainingMs / 1000);
   state.timerRunning = false;
   updateTimerVisual();
 }
 
+function finalizeRoundOnTimeUp({ playAudio = true } = {}) {
+  if (!state.clock.consumeEndOnce()) return;
+  clearTimeout(state.timerInterval);
+  clearInterval(state.timerInterval);
+  clearSubTickTimeouts();
+  state.timerInterval = null;
+  state.timerRunning = false;
+  state.remainingMs = 0;
+  state.timeLeft = 0;
+  updateTimerVisual();
+
+  if (playAudio) {
+    playTimeUp();
+  }
+
+  if (state.discipline === 'letters') {
+    syncLettersUI();
+    if (!state.liveValidateWords && !state.lettersRevealed) {
+      const currentRaw = state.wordSlots.map((s) => s.char).join('');
+      const candidate = state.lockedWord || (currentRaw.length >= 2 ? currentRaw : '');
+      if (candidate) {
+        evaluateDeferredWord(candidate);
+      } else {
+        announceLettersMaxOnTimeUp();
+      }
+    } else {
+      announceLettersMaxOnTimeUp();
+    }
+  } else if (state.discipline === 'numbers' && !state.exactReached) {
+    renderNumbersOps();
+    celebrateOptimalApproximationOnTimeUp();
+    syncPhaseUI();
+    syncUI();
+  }
+}
+
+function isClockExpiredNow() {
+  if (!state.timerEnabled || state.phase !== 'playing') return false;
+  if (!state.clock.isExpired(performance.now())) return false;
+  finalizeRoundOnTimeUp({ playAudio: false });
+  return true;
+}
+
+function scheduleCountdownTicksForSecond(sec) {
+  clearSubTickTimeouts();
+  if (sec <= 2) {
+    playTick(sec, null, false, true);
+    [
+      { ms: 250, tic: false },
+      { ms: 500, tic: true },
+      { ms: 750, tic: false },
+    ].forEach(({ ms, tic }) => {
+      const id = setTimeout(() => {
+        if (!state.timerRunning) return;
+        playTick(sec, null, false, tic);
+      }, ms);
+      state.subTickTimeouts.push(id);
+    });
+  } else if (sec <= 6) {
+    playTick(sec, null, false, true);
+    const id = setTimeout(() => {
+      if (!state.timerRunning) return;
+      playTick(sec, null, false, false);
+    }, 500);
+    state.subTickTimeouts.push(id);
+  } else {
+    playTick(sec);
+  }
+}
+
+function syncClockAndSchedule({ allowTickAudio = true } = {}) {
+  if (!state.timerRunning) return;
+  const prevSec = state.timeLeft;
+  const snap = state.clock.sync(performance.now());
+  state.remainingMs = snap.remainingMs;
+  state.timeLeft = snap.displaySeconds;
+  updateTimerVisual();
+  if (state.discipline === 'letters') {
+    syncLettersUI();
+  } else {
+    syncUI();
+  }
+
+  if (snap.expired) {
+    finalizeRoundOnTimeUp({ playAudio: allowTickAudio });
+    return;
+  }
+
+  if (allowTickAudio && state.timeLeft !== prevSec && state.timeLeft <= 10 && state.timeLeft > 0) {
+    scheduleCountdownTicksForSecond(state.timeLeft);
+  }
+
+  clearTimeout(state.timerInterval);
+  state.timerInterval = setTimeout(() => {
+    syncClockAndSchedule({ allowTickAudio: true });
+  }, snap.msToNextTick);
+}
+
 function startTimer() {
-  if (!state.timerEnabled || state.exactReached || state.timeLeft <= 0) return;
+  if (!state.timerEnabled || state.exactReached || state.numbersAbandoned || state.numbersFinishedManually) {
+    return;
+  }
+  if (!state.clock.start(performance.now())) return;
   clearTimeout(state.timerInterval);
   clearInterval(state.timerInterval);
   clearSubTickTimeouts();
   state.timerRunning = true;
+  const snap = state.clock.sync(performance.now());
+  state.remainingMs = snap.remainingMs;
+  state.timeLeft = snap.displaySeconds;
   updateTimerVisual();
 
-  let nextTickAt = performance.now() + 1000;
-
-  const scheduleNextTick = () => {
-    const delay = Math.max(0, nextTickAt - performance.now());
-    state.timerInterval = setTimeout(() => {
-      if (!state.timerRunning) return;
-      state.timeLeft = Math.max(0, state.timeLeft - 1);
-      updateTimerVisual();
-      if (state.discipline === 'letters') {
-        syncLettersUI();
-      } else {
-        syncUI();
-      }
-
-      if (state.timeLeft <= 10 && state.timeLeft > 0) {
-        clearSubTickTimeouts();
-        if (state.timeLeft <= 2) {
-          // Final 2 seconds: quadruple speed (every 250ms): tictac-tictac
-          playTick(state.timeLeft, null, false, true);
-          [
-            { ms: 250, tic: false },
-            { ms: 500, tic: true },
-            { ms: 750, tic: false },
-          ].forEach(({ ms, tic }) => {
-            const id = setTimeout(() => {
-              if (!state.timerRunning) return;
-              playTick(state.timeLeft, null, false, tic);
-            }, ms);
-            state.subTickTimeouts.push(id);
-          });
-        } else if (state.timeLeft <= 6) {
-          // Seconds 6..3: double speed (every 500ms): tic-tac
-          playTick(state.timeLeft, null, false, true);
-          const id = setTimeout(() => {
-            if (!state.timerRunning) return;
-            playTick(state.timeLeft, null, false, false);
-          }, 500);
-          state.subTickTimeouts.push(id);
-        } else {
-          // Seconds 10..7: normal speed (every 1000ms): tic---tac---
-          playTick(state.timeLeft);
-        }
-      } else if (state.timeLeft === 0) {
-        stopTimer();
-        playTimeUp();
-        if (state.discipline === 'letters') {
-          if (!state.liveValidateWords && !state.lettersRevealed) {
-            const currentRaw = state.wordSlots.map((s) => s.char).join('');
-            const candidate = state.lockedWord || (currentRaw.length >= 2 ? currentRaw : '');
-            if (candidate) {
-              evaluateDeferredWord(candidate);
-            } else {
-              announceLettersMaxOnTimeUp();
-            }
-          } else {
-            announceLettersMaxOnTimeUp();
-          }
-        } else if (state.discipline === 'numbers' && !state.exactReached) {
-          renderNumbersOps();
-          celebrateOptimalApproximationOnTimeUp();
-          syncPhaseUI();
-          syncUI();
-        }
-        return;
-      }
-
-      nextTickAt += 1000;
-      scheduleNextTick();
-    }, delay);
-  };
-
-  scheduleNextTick();
+  state.timerInterval = setTimeout(() => {
+    syncClockAndSchedule({ allowTickAudio: true });
+  }, snap.msToNextTick);
 }
 
 function resetTimer(autoStart) {
-  stopTimer();
-  state.timeLeft = getRoundSeconds();
+  clearTimeout(state.timerInterval);
+  clearInterval(state.timerInterval);
+  clearSubTickTimeouts();
+  state.timerInterval = null;
+  state.timerRunning = false;
+  const sec = getRoundSeconds();
+  state.clock.reset(sec);
+  state.remainingMs = sec * 1000;
+  state.timeLeft = sec;
   updateTimerVisual();
   if (autoStart && state.timerEnabled && state.phase === 'playing') {
     startTimer();
@@ -2864,6 +2938,7 @@ function captureSession(discipline, mode) {
     lettersRevealed: state.lettersRevealed,
     accentArmed: false,
     timeLeft: state.timeLeft,
+    remainingMs: state.remainingMs,
     hasActiveLiveRound: state.hasActiveLiveRound,
     hasActiveLiveLetters: state.hasActiveLiveLetters,
   };
@@ -2892,7 +2967,11 @@ function restoreSession(snap) {
   state.lockedWord = snap.lockedWord || '';
   state.lettersRevealed = Boolean(snap.lettersRevealed);
   state.accentArmed = false;
+  state.roundToken++;
   state.timeLeft = snap.timeLeft;
+  state.remainingMs =
+    typeof snap.remainingMs === 'number' ? snap.remainingMs : snap.timeLeft * 1000;
+  state.clock.setRemainingMs(state.remainingMs);
   state.hasActiveLiveRound = snap.hasActiveLiveRound;
   state.hasActiveLiveLetters = snap.hasActiveLiveLetters;
 
@@ -2919,6 +2998,7 @@ function restoreSession(snap) {
 
 function goHome() {
   if (state.phase === 'welcome') return;
+  state.roundToken++;
   cancelCountdown();
   stopTimer();
   hidePresenterVerdict();
@@ -2940,6 +3020,7 @@ function switchContext(nextDiscipline, nextMode, { autoStartIfFresh = false } = 
   const wasWelcome = state.phase === 'welcome';
   if (state.discipline === nextDiscipline && state.mode === nextMode && !wasWelcome) return;
 
+  state.roundToken++;
   cancelCountdown();
   stopTimer();
   hidePresenterVerdict();
@@ -3009,6 +3090,7 @@ function openLiveSetup(open) {
   dom.lettersLiveWrapper.classList.toggle('is-open', isLetters && open);
 
   if (open) {
+    state.roundToken++;
     stopTimer();
     state.phase = 'live-setup';
     if (isLetters) {
@@ -3016,6 +3098,7 @@ function openLiveSetup(open) {
       renderLettersLivePreview();
     } else {
       dom.liveError.textContent = '';
+      syncLiveChipsAvailability();
     }
     syncPhaseUI();
     if (isLetters) {
@@ -3085,6 +3168,18 @@ function handleLettersLiveSubmit(e) {
   launchLiveLettersFromClean(clean);
 }
 
+function syncLiveChipsAvailability() {
+  if (!dom.quickChips) return;
+  const rawTiles = dom.liveTileInputs.map((inp) => inp.value);
+  const remaining = getRemainingDeckCounts(rawTiles);
+  for (const chip of dom.quickChips.querySelectorAll('.quick-chip')) {
+    const val = Number(chip.dataset.val);
+    const exhausted = (remaining[val] ?? 0) <= 0;
+    chip.disabled = exhausted;
+    chip.classList.toggle('is-exhausted', exhausted);
+  }
+}
+
 function clearLiveForm() {
   dom.liveTarget.value = '';
   dom.liveTarget.classList.remove('is-invalid');
@@ -3094,10 +3189,13 @@ function clearLiveForm() {
   }
   dom.liveError.textContent = '';
   state.activeLiveSlot = 0;
+  syncLiveChipsAvailability();
   dom.liveTileInputs[0].focus();
 }
 
 function handleQuickChip(value) {
+  const numVal = Number(value);
+  const rawTiles = dom.liveTileInputs.map((inp) => inp.value);
   // Fill active slot if empty, otherwise first empty slot, otherwise active slot
   let idx = state.activeLiveSlot;
   if (idx < 0 || idx >= 6 || dom.liveTileInputs[idx].value.trim() !== '') {
@@ -3105,9 +3203,16 @@ function handleQuickChip(value) {
     idx = firstEmpty !== -1 ? firstEmpty : Math.min(5, Math.max(0, idx));
   }
 
+  const remaining = getRemainingDeckCounts(rawTiles, idx);
+  if ((remaining[numVal] ?? 0) <= 0) {
+    syncLiveChipsAvailability();
+    return;
+  }
+
   dom.liveTileInputs[idx].value = String(value);
   dom.liveTileInputs[idx].classList.remove('is-invalid');
   dom.liveError.textContent = '';
+  syncLiveChipsAvailability();
 
   // Advance to next empty tile, or jump to Target once all 6 are filled!
   const nextEmpty = dom.liveTileInputs.findIndex((inp) => inp.value.trim() === '');
@@ -3124,30 +3229,33 @@ function handleLiveSubmit(e) {
   e.preventDefault();
   dom.liveError.textContent = '';
 
-  const nums = [];
-  let tilesValid = true;
-  for (const inp of dom.liveTileInputs) {
-    const v = Number(inp.value.trim());
-    const ok = Number.isInteger(v) && v >= 1 && v <= 999;
-    inp.classList.toggle('is-invalid', !ok);
-    if (!ok) tilesValid = false;
-    else nums.push(v);
-  }
+  const rawTiles = dom.liveTileInputs.map((inp) => inp.value);
+  const validation = validateLiveNumbersInput(rawTiles, dom.liveTarget.value);
+  const invalidSet = new Set(validation.invalidSlots);
 
-  const targetVal = Number(dom.liveTarget.value.trim());
-  const targetValid = Number.isInteger(targetVal) && targetVal >= 1 && targetVal <= 9999;
-  dom.liveTarget.classList.toggle('is-invalid', !targetValid);
+  dom.liveTileInputs.forEach((inp, idx) => {
+    inp.classList.toggle('is-invalid', invalidSet.has(idx));
+  });
+  dom.liveTarget.classList.toggle('is-invalid', !validation.targetValid);
+  syncLiveChipsAvailability();
 
-  if (!tilesValid || !targetValid) {
-    dom.liveError.textContent = 'Completa las 6 fichas y el objetivo (101–999).';
+  if (!validation.valid) {
+    dom.liveError.textContent = validation.errorMessage;
+    if (validation.invalidSlots.length > 0) {
+      const firstIdx = validation.invalidSlots[0];
+      state.activeLiveSlot = firstIdx;
+      dom.liveTileInputs[firstIdx].focus();
+    } else if (!validation.targetValid) {
+      dom.liveTarget.focus();
+    }
     return;
   }
 
   state.hasActiveLiveRound = true;
   ensureAudio();
   dom.liveWrapper.classList.remove('is-open');
-  loadBoard(targetVal, nums, { phase: 'playing', startTimer: state.timerEnabled });
-  triggerCapicuaPeek(targetVal);
+  loadBoard(validation.target, validation.nums, { phase: 'playing', startTimer: state.timerEnabled });
+  triggerCapicuaPeek(validation.target);
 }
 
 /* ==========================================================================
@@ -3160,23 +3268,36 @@ async function openSolverModal() {
   if (state.discipline === 'letters') {
     const rack = state.letterTiles.map((t) => t.char);
     if (rack.length === 0) return;
+    const token = state.roundToken;
+    const reqToken = ++state.solverRequestToken;
 
     if (!isDictionaryLoaded()) {
       showToast('Cargando diccionario…');
       try {
         await loadDictionary(`/words-es.txt?v=${APP_VERSION}`);
       } catch {
-        showToast('No se pudo cargar el diccionario');
+        if (token !== state.roundToken || reqToken !== state.solverRequestToken) return;
+        showToast('No hemos podido cargar el diccionario. Inténtalo de nuevo');
         return;
       }
+    }
+
+    if (
+      token !== state.roundToken ||
+      reqToken !== state.solverRequestToken ||
+      state.discipline !== 'letters' ||
+      state.phase === 'welcome' ||
+      state.phase === 'live-setup'
+    ) {
+      return;
     }
 
     const res = solveLetters(rack, 28, 5);
     dom.solverSummary.classList.toggle('is-approx', res.bestLength < 5);
     dom.solverSummary.textContent =
       res.words.length > 0
-        ? `Mejor palabra encontrada: ${res.bestLength} letras (solo de 5 o más · toca cualquiera para verla en la RAE).`
-        : 'No se encontraron palabras de 5 o más letras en el diccionario con estas letras.';
+        ? `Mejor palabra en nuestro diccionario: ${res.bestLength} letras (solo de 5 o más · toca cualquiera para consultarla en el DLE).`
+        : 'No encontramos palabras de 5 o más letras en nuestro diccionario con estas letras.';
 
     dom.solverSteps.innerHTML = '';
     const grid = document.createElement('div');
@@ -3612,8 +3733,16 @@ function bindEvents() {
     if (document.visibilityState === 'visible') {
       applyTransientAudioSession();
       checkForUpdates();
-    } else if (audioCtx && audioCtx.state === 'running') {
-      audioCtx.suspend().catch(() => {});
+      // Sincronizar reloj real al volver de segundo plano sin ráfagas de tics atrasados
+      if (state.timerRunning && state.phase === 'playing') {
+        clearSubTickTimeouts();
+        syncClockAndSchedule({ allowTickAudio: false });
+      }
+    } else {
+      clearSubTickTimeouts();
+      if (audioCtx && audioCtx.state === 'running') {
+        audioCtx.suspend().catch(() => {});
+      }
     }
   });
   window.addEventListener('pageshow', checkForUpdates);
@@ -3762,6 +3891,8 @@ function bindEvents() {
       state.activeLiveSlot = idx;
       if (inp.readOnly && inp.value !== '') {
         inp.value = '';
+        inp.classList.remove('is-invalid');
+        syncLiveChipsAvailability();
       }
     });
     inp.addEventListener('focus', () => {
@@ -3771,6 +3902,16 @@ function bindEvents() {
     inp.addEventListener('input', () => {
       inp.value = inp.value.replace(/\D/g, '').slice(0, 3);
       inp.classList.remove('is-invalid');
+      dom.liveError.textContent = '';
+      syncLiveChipsAvailability();
+    });
+    inp.addEventListener('paste', (e) => {
+      e.preventDefault();
+      const pasted = (e.clipboardData?.getData('text') || '').replace(/\D/g, '').slice(0, 3);
+      inp.value = pasted;
+      inp.classList.remove('is-invalid');
+      dom.liveError.textContent = '';
+      syncLiveChipsAvailability();
     });
     inp.addEventListener('keydown', (e) => {
       if (e.key === ' ' || e.key === 'ArrowRight') {

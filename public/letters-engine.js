@@ -81,12 +81,37 @@ export function isAccentableVowel(ch) {
   return /^[AEIOUÁÉÍÓÚÜ]$/i.test(ch);
 }
 
+const DICT_WORD_RE = /^[a-záéíóúüñ]{2,10}$/;
+
 export function isDictionaryLoaded() {
   return exactSet !== null;
 }
 
-export function loadDictionaryFromText(text) {
-  const lines = text.split('\n');
+export function resetDictionaryForTesting() {
+  exactSet = null;
+  allWords = null;
+  loadPromise = null;
+}
+
+export function loadDictionaryFromText(text, { minWords = 1 } = {}) {
+  if (typeof text !== 'string') {
+    throw new Error('Diccionario inválido: formato no textual');
+  }
+  const trimmedHead = text.slice(0, 256).trimStart().toLowerCase();
+  if (!trimmedHead) {
+    throw new Error('Diccionario vacío');
+  }
+  if (
+    trimmedHead.startsWith('<!doctype') ||
+    trimmedHead.startsWith('<html') ||
+    trimmedHead.startsWith('<head') ||
+    trimmedHead.startsWith('<body') ||
+    trimmedHead.startsWith('<script')
+  ) {
+    throw new Error('Respuesta HTML inesperada al cargar el diccionario');
+  }
+
+  const lines = text.split(/\r?\n/);
   const set = new Set();
   const list = new Array(lines.length);
   let prev = '';
@@ -95,11 +120,25 @@ export function loadDictionaryFromText(text) {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (!line) continue;
-    const prefixLen = line.charCodeAt(0) - 48; // '0'..'9'
+    const prefixCode = line.charCodeAt(0);
+    if (prefixCode < 48 || prefixCode > 57) {
+      throw new Error(`Línea malformada en diccionario (línea ${i + 1})`);
+    }
+    const prefixLen = prefixCode - 48; // '0'..'9'
+    if (prefixLen > prev.length) {
+      throw new Error(`Prefijo fuera de rango en diccionario (línea ${i + 1})`);
+    }
     const word = prev.slice(0, prefixLen) + line.slice(1);
+    if (!DICT_WORD_RE.test(word)) {
+      throw new Error(`Palabra inválida en diccionario (línea ${i + 1})`);
+    }
     prev = word;
     set.add(word);
     list[count++] = word;
+  }
+
+  if (count < minWords) {
+    throw new Error(`Diccionario incompleto (${count} palabras)`);
   }
 
   list.length = count;
@@ -108,16 +147,20 @@ export function loadDictionaryFromText(text) {
   return count;
 }
 
-export async function loadDictionary(url = '/words-es.txt?v=1.1.0') {
+export async function loadDictionary(url = '/words-es.txt?v=1.1.0', { minWords = 10000 } = {}) {
   if (exactSet) return allWords.length;
   if (loadPromise) return loadPromise;
 
   loadPromise = fetch(url)
     .then((res) => {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const ctype = res.headers?.get?.('content-type')?.toLowerCase() || '';
+      if (ctype.includes('text/html')) {
+        throw new Error('Respuesta HTML inesperada al cargar el diccionario');
+      }
       return res.text();
     })
-    .then((text) => loadDictionaryFromText(text))
+    .then((text) => loadDictionaryFromText(text, { minWords }))
     .catch((err) => {
       loadPromise = null;
       throw err;

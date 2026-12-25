@@ -1,0 +1,268 @@
+#!/usr/bin/env node
+/**
+ * Suite de regresión automatizada para los motores JavaScript de Calculetra (Fase 1):
+ * - Reglas de Cifras: consumo/recuperación de fichas, cascada, divisiones exactas, resultados > 0
+ * - Solucionador de Cifras (solver.js): exactos y aproximaciones óptimas
+ * - Validación de mazo oficial en Directo y límites de objetivo (100/101/999/1000)
+ * - Reloj por plazo real: pausa con fracciones, segundo plano sin ráfagas, vencimiento y cierre único
+ * - Motor de Letras (letters-engine.js): Ñ, tildes, diéresis, repetidas, sustitución, fallos de red/HTML
+ *
+ * Uso: node scripts/test_engines.mjs
+ */
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import {
+  computeNumbersOp,
+  createRoundClock,
+  getRemainingDeckCounts,
+  removeStepWithCascade,
+  validateLiveNumbersInput,
+} from '../public/game-rules.js';
+import { solveNumbers } from '../public/solver.js';
+import {
+  isDictionaryLoaded,
+  loadDictionary,
+  loadDictionaryFromText,
+  resetDictionaryForTesting,
+  solveLetters,
+  validateWord,
+} from '../public/letters-engine.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const WORDS_PATH = path.resolve(__dirname, '..', 'public', 'words-es.txt');
+
+let passed = 0;
+let failed = 0;
+
+async function test(name, fn) {
+  try {
+    await fn();
+    console.log(`  [OK]   ${name}`);
+    passed++;
+  } catch (err) {
+    console.error(`  [FAIL] ${name}: ${err.message}`);
+    failed++;
+  }
+}
+
+console.log('=== 1. Cifras: aritmética, consumo/recuperación y cascada ===');
+
+await test('Suma, resta positiva, multiplicación y división exacta válidas', () => {
+  assert.deepEqual(computeNumbersOp(25, '+', 4), { ok: true, result: 29 });
+  assert.deepEqual(computeNumbersOp(25, '−', 4), { ok: true, result: 21 });
+  assert.deepEqual(computeNumbersOp(25, '×', 4), { ok: true, result: 100 });
+  assert.deepEqual(computeNumbersOp(100, '÷', 25), { ok: true, result: 4 });
+});
+
+await test('Rechaza restas <= 0 y divisiones no exactas o entre 0', () => {
+  assert.equal(computeNumbersOp(5, '−', 5).ok, false);
+  assert.equal(computeNumbersOp(4, '−', 10).ok, false);
+  assert.equal(computeNumbersOp(10, '÷', 3).ok, false);
+  assert.equal(computeNumbersOp(10, '÷', 0).ok, false);
+});
+
+await test('Consumo, recuperación y borrado en cascada conservando ramas independientes', () => {
+  const tiles = [
+    { id: 1, value: 25, isDerived: false, used: true, stepId: null },
+    { id: 2, value: 4, isDerived: false, used: true, stepId: null },
+    { id: 3, value: 10, isDerived: false, used: true, stepId: null },
+    { id: 4, value: 7, isDerived: false, used: true, stepId: null },
+    { id: 5, value: 2, isDerived: false, used: true, stepId: null },
+    { id: 6, value: 1, isDerived: false, used: false, stepId: null },
+    // Paso 1: 25 - 4 = 21 (usada en paso 2)
+    { id: 7, value: 21, isDerived: true, used: true, stepId: 1 },
+    // Paso 2: 21 * 10 = 210 (libre)
+    { id: 8, value: 210, isDerived: true, used: false, stepId: 2 },
+    // Paso 3 (rama independiente): 7 + 2 = 9 (libre)
+    { id: 9, value: 9, isDerived: true, used: false, stepId: 3 },
+  ];
+  const steps = [
+    { id: 1, aId: 1, bId: 2, aVal: 25, bVal: 4, op: '−', result: 21, resultTileId: 7 },
+    { id: 2, aId: 7, bId: 3, aVal: 21, bVal: 10, op: '×', result: 210, resultTileId: 8 },
+    { id: 3, aId: 4, bId: 5, aVal: 7, bVal: 2, op: '+', result: 9, resultTileId: 9 },
+  ];
+
+  // Borrar paso 1 debe borrar en cascada paso 2, liberar 25, 4 y 10, y conservar paso 3 intacto
+  const res = removeStepWithCascade(tiles, steps, 1);
+  assert.deepEqual(res.steps.map((s) => s.id), [3]);
+  assert.equal(res.tiles.find((t) => t.id === 1).used, false);
+  assert.equal(res.tiles.find((t) => t.id === 2).used, false);
+  assert.equal(res.tiles.find((t) => t.id === 3).used, false);
+  assert.equal(res.tiles.find((t) => t.id === 4).used, true);
+  assert.equal(res.tiles.find((t) => t.id === 5).used, true);
+  assert.equal(res.tiles.find((t) => t.id === 9).used, false);
+  assert.equal(res.tiles.find((t) => t.id === 7), undefined);
+  assert.equal(res.tiles.find((t) => t.id === 8), undefined);
+});
+
+console.log('\n=== 2. Solucionador de Cifras (solver.js) ===');
+
+await test('Encuentra solución exacta para tirada resoluble', () => {
+  const sol = solveNumbers([100, 75, 50, 25, 6, 3], 952);
+  assert.equal(sol.exact, true);
+  assert.equal(sol.bestValue, 952);
+  assert.equal(sol.diff, 0);
+});
+
+await test('Encuentra mejor aproximación cuando no existe exacto', () => {
+  const sol = solveNumbers([1, 1, 2, 2, 3, 3], 999);
+  assert.equal(sol.exact, false);
+  assert.equal(sol.diff > 0, true);
+  assert.equal(sol.bestValue > 0 && sol.bestValue < 999, true);
+});
+
+console.log('\n=== 3. Validación de mazo oficial en Directo y límites 100/101/999/1000 ===');
+
+await test('Acepta mazo oficial válido y objetivos frontera 101 y 999', () => {
+  const r101 = validateLiveNumbersInput(['100', '75', '50', '25', '10', '10'], '101');
+  assert.equal(r101.valid, true);
+  assert.equal(r101.target, 101);
+
+  const r999 = validateLiveNumbersInput(['1', '1', '2', '2', '3', '3'], '999');
+  assert.equal(r999.valid, true);
+  assert.equal(r999.target, 999);
+});
+
+await test('Rechaza objetivos 100 y 1000, señala error y conserva fichas válidas', () => {
+  const r100 = validateLiveNumbersInput(['100', '75', '50', '25', '6', '3'], '100');
+  assert.equal(r100.valid, false);
+  assert.equal(r100.targetValid, false);
+  assert.deepEqual(r100.invalidSlots, []);
+  assert.deepEqual(r100.nums, [100, 75, 50, 25, 6, 3]);
+
+  const r1000 = validateLiveNumbersInput(['100', '75', '50', '25', '6', '3'], '1000');
+  assert.equal(r1000.valid, false);
+  assert.equal(r1000.targetValid, false);
+});
+
+await test('Rechaza fichas fuera de mazo (17) y copias excedidas (2×100 o 3×5) marcando posición exacta', () => {
+  const rDupLarge = validateLiveNumbersInput(['100', '100', '5', '4', '3', '2'], '242');
+  assert.equal(rDupLarge.valid, false);
+  assert.deepEqual(rDupLarge.invalidSlots, [1]);
+
+  const rTripleSmall = validateLiveNumbersInput(['5', '5', '5', '4', '3', '2'], '242');
+  assert.equal(rTripleSmall.valid, false);
+  assert.deepEqual(rTripleSmall.invalidSlots, [2]);
+
+  const rBadVal = validateLiveNumbersInput(['25', '17', '5', '4', '3', '2'], '242');
+  assert.equal(rBadVal.valid, false);
+  assert.deepEqual(rBadVal.invalidSlots, [1]);
+});
+
+await test('Desactiva valores agotados y los recupera al corregir una posición', () => {
+  const rem1 = getRemainingDeckCounts(['100', '5', '5', '', '', '']);
+  assert.equal(rem1[100], 0);
+  assert.equal(rem1[5], 0);
+  assert.equal(rem1[25], 1);
+  assert.equal(rem1[4], 2);
+
+  const rem2 = getRemainingDeckCounts(['', '5', '5', '', '', '']);
+  assert.equal(rem2[100], 1);
+});
+
+console.log('\n=== 4. Reloj basado en plazo real (pausa, segundo plano, vencimiento y cierre único) ===');
+
+await test('Conserva fracciones al pausar y reanudar sin perder milisegundos', () => {
+  const clock = createRoundClock(45);
+  clock.start(1000);
+  const pausedRem = clock.pause(2450); // pasaron 1450 ms -> quedan 43550 ms
+  assert.equal(pausedRem, 43550);
+
+  // Tras 10s en pausa, reanudar en t=12450 debe seguir con 43550 ms exactos
+  clock.start(12450);
+  const snap = clock.sync(13000); // pasaron 550 ms más -> quedan 43000 ms
+  assert.equal(snap.remainingMs, 43000);
+  assert.equal(snap.displaySeconds, 43);
+  assert.equal(snap.expired, false);
+});
+
+await test('Detecta vencimiento al volver de segundo plano y garantiza cierre único (doble pulsación)', () => {
+  const clock = createRoundClock(30);
+  clock.start(0);
+  assert.equal(clock.isExpired(29999), false);
+  assert.equal(clock.isExpired(30000), true);
+
+  const snap = clock.sync(45000); // volvió 15s tarde
+  assert.equal(snap.expired, true);
+  assert.equal(snap.displaySeconds, 0);
+  assert.equal(clock.consumeEndOnce(), true);
+  assert.equal(clock.consumeEndOnce(), false); // segunda llamada bloqueada
+});
+
+console.log('\n=== 5. Motor de Letras y resiliencia de red/HTML del diccionario ===');
+
+await test('Rechaza respuestas vacías, HTML y malformadas sin corromper un diccionario cargado', async () => {
+  resetDictionaryForTesting();
+  assert.throws(() => loadDictionaryFromText(''), /vacío/i);
+  assert.throws(() => loadDictionaryFromText('<!DOCTYPE html><html><body>404</body></html>'), /HTML/i);
+  assert.throws(() => loadDictionaryFromText('Xmalformado'), /malformada/i);
+  assert.equal(isDictionaryLoaded(), false);
+
+  // Cargar diccionario real
+  const realText = fs.readFileSync(WORDS_PATH, 'utf8');
+  let failOnce = true;
+  globalThis.fetch = async () => {
+    if (failOnce) {
+      failOnce = false;
+      throw new Error('Network offline');
+    }
+    return {
+      ok: true,
+      headers: { get: () => 'text/plain; charset=utf-8' },
+      text: async () => realText,
+    };
+  };
+
+  // Primer intento falla (red caída), no queda promesa colgada
+  await assert.rejects(() => loadDictionary('/words-es.txt'), /Network offline/);
+  assert.equal(isDictionaryLoaded(), false);
+
+  // Reintento tiene éxito
+  const count = await loadDictionary('/words-es.txt');
+  assert.equal(count > 350000, true);
+  assert.equal(isDictionaryLoaded(), true);
+
+  // Un intento malformado posterior NO destruye el diccionario ya cargado
+  assert.throws(() => loadDictionaryFromText('<html>error</html>'), /HTML/i);
+  assert.equal(validateWord('CAMIÓN', { requireAccents: true }).valid, true);
+});
+
+await test('Valida Ñ, tildes, diéresis, letras repetidas y sustitución de palabras', () => {
+  assert.equal(validateWord('CIGÜEÑA', { requireAccents: true }).valid, true);
+  assert.equal(validateWord('PINGÜINO', { requireAccents: true }).valid, true);
+  assert.equal(validateWord('JEFAZO', { requireAccents: true }).valid, true);
+  assert.equal(validateWord('TROLEARON', { requireAccents: true }).valid, true);
+  assert.equal(validateWord('CIGUENA', { requireAccents: true }).valid, false);
+
+  // Letras repetidas: ninguna solución puede usar más copias de una letra de las que hay en el atril
+  const rack = ['C', 'A', 'S', 'A', 'S', 'Ñ', 'O', 'R', 'E', 'S'];
+  const sol = solveLetters(rack, 20, 5);
+  assert.equal(sol.words.length > 0, true);
+  assert.equal(sol.words.every((w) => w.length >= 5), true);
+  const rackMap = {};
+  for (const ch of rack) {
+    const k = ch.toLowerCase();
+    rackMap[k] = (rackMap[k] || 0) + 1;
+  }
+  const stripMap = { á: 'a', é: 'e', í: 'i', ó: 'o', ú: 'u', ü: 'u' };
+  for (const w of sol.words) {
+    const used = {};
+    for (const ch of w) {
+      const k = stripMap[ch] || ch;
+      used[k] = (used[k] || 0) + 1;
+      assert.equal(used[k] <= (rackMap[k] || 0), true, `Excedió copias de '${k}' en '${w}'`);
+    }
+  }
+
+  // Sustitución VOTO -> OJO con BZTVIOOLJO
+  assert.equal(validateWord('VOTO', { requireAccents: true }).valid, true);
+  assert.equal(validateWord('OJO', { requireAccents: true }).valid, true);
+});
+
+console.log(`\n=== Resumen motores JS ===`);
+console.log(`  Pasadas: ${passed} | Fallidas: ${failed}`);
+if (failed > 0) process.exit(1);
