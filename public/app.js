@@ -1235,9 +1235,11 @@ async function checkViableLettersRack() {
   if (res.bestLength < 5) {
     if (state.mode === 'live') {
       // En modo Directo no detenemos el reloj de la televisión; avisamos sin bloquear la ronda
-      showWordFeedback('No encontramos palabras de 5+ letras en nuestro diccionario; sigue la ronda de la tele.', false, {
-        persist: true,
-      });
+      showWordFeedback(
+        '⚠ Sin palabras de 5+ letras en nuestro diccionario; sigue la ronda de la tele.',
+        'warn',
+        { persist: true }
+      );
       return;
     }
     stopTimer();
@@ -1483,13 +1485,20 @@ function renderWordSlots() {
   });
 }
 
-function showWordFeedback(msg, isOk = false, { persist = false } = {}) {
+function showWordFeedback(msg, tone = 'error', { persist = false } = {}) {
+  // Backward-compatible: boolean true -> 'valid', false -> 'error'
+  const resolvedTone =
+    tone === true ? 'valid' : tone === false ? 'error' : tone;
   dom.wordFeedback.textContent = msg;
-  dom.wordFeedback.classList.toggle('is-ok', isOk);
-  dom.wordBar.classList.remove('is-error', 'is-valid');
-  dom.wordBar.classList.toggle('has-feedback-only', state.wordSlots.length === 0 && Boolean(msg));
+  dom.wordFeedback.classList.toggle('is-ok', resolvedTone === 'valid');
+  dom.wordFeedback.classList.toggle('is-pending', resolvedTone === 'pending');
+  dom.wordFeedback.classList.toggle('is-warn', resolvedTone === 'warn');
+  dom.wordBar.classList.remove('is-error', 'is-valid', 'is-pending', 'is-warn');
   void dom.wordBar.offsetWidth;
-  dom.wordBar.classList.add(isOk ? 'is-valid' : 'is-error');
+  if (resolvedTone === 'valid') dom.wordBar.classList.add('is-valid');
+  else if (resolvedTone === 'pending') dom.wordBar.classList.add('is-pending');
+  else if (resolvedTone === 'warn') dom.wordBar.classList.add('is-warn');
+  else dom.wordBar.classList.add('is-error');
   clearTimeout(state.wordFeedbackTimeout);
   if (!persist) {
     state.wordFeedbackTimeout = setTimeout(clearWordFeedback, 2400);
@@ -1499,8 +1508,8 @@ function showWordFeedback(msg, isOk = false, { persist = false } = {}) {
 function clearWordFeedback() {
   clearTimeout(state.wordFeedbackTimeout);
   dom.wordFeedback.textContent = '';
-  dom.wordFeedback.classList.remove('is-ok');
-  dom.wordBar.classList.remove('is-error', 'is-valid', 'has-feedback-only');
+  dom.wordFeedback.classList.remove('is-ok', 'is-pending', 'is-warn');
+  dom.wordBar.classList.remove('is-error', 'is-valid', 'is-pending', 'is-warn');
 }
 
 function getLettersTopSolutions(limit = 3) {
@@ -1734,7 +1743,11 @@ async function submitCurrentWord() {
       state.wordSlots = [];
       state.accentArmed = false;
       renderWordSlots();
-      showWordFeedback(`Registrada: ${currentRaw.toUpperCase()} (${currentRaw.length}) — se validará al acabar`, true);
+      showWordFeedback(
+        `Registrada: ${currentRaw.toUpperCase()} (${currentRaw.length}) — pendiente de validar al acabar`,
+        'pending',
+        { persist: true }
+      );
       syncLettersUI();
     }
     return;
@@ -1745,12 +1758,12 @@ async function submitCurrentWord() {
   const token = state.roundToken;
 
   if (!isDictionaryLoaded()) {
-    showWordFeedback('Cargando diccionario…', false, { persist: true });
+    showWordFeedback('Cargando diccionario…', 'pending', { persist: true });
     try {
       await loadDictionary(`/words-es.txt?v=${APP_VERSION}`);
     } catch {
       if (token !== state.roundToken) return;
-      showWordFeedback('No hemos podido comprobar tu palabra. Inténtalo de nuevo');
+      showWordFeedback('✕ No hemos podido comprobar tu palabra. Inténtalo de nuevo', 'error');
       return;
     }
   }
@@ -1761,11 +1774,11 @@ async function submitCurrentWord() {
 
   if (!check.valid) {
     if (check.reason === 'accent') {
-      showWordFeedback('Revisa la tilde (toca la vocal o ´)');
+      showWordFeedback('⚠ Revisa la tilde (toca la vocal o ´)', 'warn');
     } else if (check.reason === 'short') {
-      showWordFeedback('Escribe al menos 2 letras');
+      showWordFeedback('⚠ Escribe al menos 2 letras', 'warn');
     } else {
-      showWordFeedback('No encontramos esta palabra en nuestro diccionario');
+      showWordFeedback('✕ No encontramos esta palabra en nuestro diccionario', 'error');
     }
     return;
   }
@@ -1773,7 +1786,7 @@ async function submitCurrentWord() {
   const canonical = check.canonical;
   const alreadyFound = state.foundWords.some((w) => w.word === canonical);
   if (alreadyFound) {
-    showWordFeedback(`Ya encontraste «${canonical}»`);
+    showWordFeedback(`⚠ Ya encontraste «${canonical}»`, 'warn');
     return;
   }
 
@@ -1787,7 +1800,7 @@ async function submitCurrentWord() {
   }
 
   const note = canonical.length < 5 ? ' (en el programa puntúa desde 5)' : '';
-  showWordFeedback(`¡Válida! ${canonical.toUpperCase()} · ${canonical.length} letras${note}`, true);
+  showWordFeedback(`✓ Válida: ${canonical.toUpperCase()} · ${canonical.length} letras${note}`, 'valid');
 
   for (const slot of state.wordSlots) {
     const tile = state.letterTiles.find((t) => t.id === slot.tileId);
@@ -1835,15 +1848,47 @@ function syncLettersUI() {
   dom.btnLetterClear.disabled = state.wordSlots.length === 0;
 
   const roundEnded = state.timerEnabled && state.timeLeft === 0;
+  let isShorterReplace = false;
   if (state.phase === 'dealing' || roundEnded) {
     dom.btnLetterSubmit.textContent = 'Registrar palabra';
     dom.btnLetterSubmit.disabled = true;
   } else if (state.liveValidateWords || !state.timerEnabled) {
     dom.btnLetterSubmit.textContent = 'Registrar palabra';
     dom.btnLetterSubmit.disabled = state.wordSlots.length < 2;
+  } else if (state.lockedWord) {
+    const oldLen = state.lockedWord.length;
+    const newLen = state.wordSlots.length;
+    if (newLen >= 2) {
+      dom.btnLetterSubmit.textContent = `Sustituir ${oldLen} por ${newLen} letras`;
+      isShorterReplace = newLen < oldLen;
+      dom.btnLetterSubmit.disabled = false;
+    } else {
+      dom.btnLetterSubmit.textContent = 'Registrar nueva palabra';
+      dom.btnLetterSubmit.disabled = true;
+    }
   } else {
-    dom.btnLetterSubmit.textContent = state.lockedWord ? 'Registrar nueva palabra' : 'Registrar palabra';
+    dom.btnLetterSubmit.textContent = 'Registrar palabra';
     dom.btnLetterSubmit.disabled = state.wordSlots.length < 2;
+  }
+  dom.btnLetterSubmit.classList.toggle('is-warn-submit', isShorterReplace);
+
+  // Advertencia en ámbar sin diálogo si el borrador es más corto que la palabra ya registrada
+  if (isShorterReplace) {
+    const draft = state.wordSlots.map((s) => s.char).join('');
+    showWordFeedback(
+      `⚠ «${draft}» (${draft.length}) es más corta que «${state.lockedWord.toUpperCase()}» (${state.lockedWord.length})`,
+      'warn',
+      { persist: true }
+    );
+  } else if (
+    !state.liveValidateWords &&
+    state.timerEnabled &&
+    state.phase === 'playing' &&
+    state.timeLeft > 0 &&
+    state.lockedWord &&
+    dom.wordBar.classList.contains('is-warn')
+  ) {
+    clearWordFeedback();
   }
 
   if (state.discipline === 'letters') {
@@ -2002,7 +2047,7 @@ function syncPhaseUI() {
   const isLetters = state.discipline === 'letters';
   const isWelcome = state.phase === 'welcome';
   const isVowelPick = state.phase === 'vowel-pick';
-  const isPausedSolo = state.phase === 'paused' && state.mode === 'solo';
+  const isLettersPaused = isLetters && state.phase === 'paused';
   const isNumbersPaused = !isLetters && state.phase === 'paused';
   const isLiveSetup = state.phase === 'live-setup';
   const numbersFinished = isNumbersRoundFinished();
@@ -2046,7 +2091,7 @@ function syncPhaseUI() {
   dom.heroStage.classList.remove('is-blurred');
   dom.heroStage.removeAttribute('inert');
 
-  const shouldBlurBoard = isLetters ? isPausedSolo : isNumbersPaused;
+  const shouldBlurBoard = isLetters ? isLettersPaused : isNumbersPaused;
   dom.playArea.classList.toggle('is-blurred', shouldBlurBoard);
   dom.playArea.toggleAttribute('inert', shouldBlurBoard);
   document.body.classList.toggle('is-scroll-locked', shouldBlurBoard);
@@ -2062,10 +2107,10 @@ function syncPhaseUI() {
   }
 
   // Circle inner views (Letras)
-  if (isPausedSolo) {
+  if (isLettersPaused) {
     hideElement(dom.circleActive);
     showElement(dom.circlePaused);
-    dom.pausedTime.textContent = state.timerEnabled ? `Pausa · ${state.timeLeft}s` : 'En pausa';
+    dom.pausedTime.textContent = state.timerEnabled ? `Reanudar · ${state.timeLeft}s` : 'Reanudar';
     dom.targetCircle.setAttribute('aria-label', 'Reanudar partida');
   } else {
     hideElement(dom.circlePaused);
@@ -2654,10 +2699,17 @@ function updateTimerVisual() {
 
   if (state.phase === 'paused') {
     dom.targetCircle.classList.add('is-paused');
+    dom.timerSub.classList.remove('is-pause-cue');
     dom.timerSub.textContent = `Pausa · ${state.timeLeft}s`;
-    dom.pausedTime.textContent = `Pausa · ${state.timeLeft}s`;
+    dom.pausedTime.textContent = `Reanudar · ${state.timeLeft}s`;
   } else {
-    dom.timerSub.textContent = state.discipline === 'letters' ? 'letras' : `${state.timeLeft}s`;
+    const showPauseCue = state.discipline === 'letters' && state.timerRunning && state.timeLeft > 0;
+    dom.timerSub.classList.toggle('is-pause-cue', showPauseCue);
+    dom.timerSub.textContent = showPauseCue
+      ? '⏸ Pausar'
+      : state.discipline === 'letters'
+        ? 'letras'
+        : `${state.timeLeft}s`;
     if (state.timeLeft <= 10 && state.timeLeft > 0) {
       dom.targetCircle.classList.add('is-urgent');
     } else if (state.timeLeft <= 18 && state.timeLeft > 10 && state.discipline === 'numbers') {
@@ -3196,11 +3248,14 @@ function clearLiveForm() {
 function handleQuickChip(value) {
   const numVal = Number(value);
   const rawTiles = dom.liveTileInputs.map((inp) => inp.value);
-  // Fill active slot if empty, otherwise first empty slot, otherwise active slot
+  // Si el usuario seleccionó explícitamente una casilla para corregirla (o está vacía), úsala;
+  // si no, rellena la primera casilla vacía sin alterar las demás.
   let idx = state.activeLiveSlot;
-  if (idx < 0 || idx >= 6 || dom.liveTileInputs[idx].value.trim() !== '') {
+  if (idx < 0 || idx >= 6) {
+    idx = 0;
+  } else if (dom.liveTileInputs[idx].value.trim() !== '' && document.activeElement !== dom.liveTileInputs[idx]) {
     const firstEmpty = dom.liveTileInputs.findIndex((inp) => inp.value.trim() === '');
-    idx = firstEmpty !== -1 ? firstEmpty : Math.min(5, Math.max(0, idx));
+    if (firstEmpty !== -1) idx = firstEmpty;
   }
 
   const remaining = getRemainingDeckCounts(rawTiles, idx);
