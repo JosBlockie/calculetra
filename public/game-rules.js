@@ -255,3 +255,46 @@ export function createRoundClock(durationSec = 45) {
     },
   };
 }
+
+/**
+ * Determina si una sesión en modo Directo se considera cerrada (terminada).
+ * Nunca deduce cierre solo porque el reloj esté parado (pausa o borrador live-setup).
+ */
+export function isLiveRoundClosed(snap) {
+  if (!snap || snap.phase === 'live-setup' || snap.phase === 'welcome') {
+    return false;
+  }
+  const timeUp =
+    (typeof snap.remainingMs === 'number' && snap.remainingMs <= 0) ||
+    (typeof snap.timeLeft === 'number' && snap.timeLeft <= 0);
+
+  if (snap.discipline === 'numbers') {
+    return Boolean(
+      snap.exactReached ||
+        snap.numbersAbandoned ||
+        snap.numbersFinishedManually ||
+        timeUp
+    );
+  }
+  if (snap.discipline === 'letters') {
+    return Boolean(snap.lettersRevealed || timeUp);
+  }
+  return false;
+}
+
+/**
+ * Decide la acción al entrar en una disciplina en modo Directo:
+ * - 'restore-round': hay una ronda activa o pausada (no cerrada)
+ * - 'restore-draft': hay un formulario a medias sin enviar (live-setup)
+ * - 'fresh-setup': no hay sesión o la anterior ya terminó -> limpiar y abrir vacío
+ */
+export function decideLiveEntryAction(savedSnap) {
+  if (!savedSnap) return 'fresh-setup';
+  if (savedSnap.phase === 'live-setup') return 'restore-draft';
+  if (isLiveRoundClosed(savedSnap)) return 'fresh-setup';
+  const hasActive =
+    savedSnap.discipline === 'letters'
+      ? Boolean(savedSnap.hasActiveLiveLetters)
+      : Boolean(savedSnap.hasActiveLiveRound);
+  return hasActive ? 'restore-round' : 'fresh-setup';
+}

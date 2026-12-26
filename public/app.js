@@ -2,7 +2,9 @@ import { solveNumbers } from './solver.js';
 import {
   computeNumbersOp,
   createRoundClock,
+  decideLiveEntryAction,
   getRemainingDeckCounts,
+  isLiveRoundClosed,
   removeStepWithCascade,
   validateLiveNumbersInput,
 } from './game-rules.js';
@@ -3079,7 +3081,16 @@ function switchContext(nextDiscipline, nextMode, { autoStartIfFresh = false } = 
   hideCapicuaPeek();
   if (dom.vowelPromptWrapper) dom.vowelPromptWrapper.classList.remove('is-open');
   if (!wasWelcome && state.phase !== 'vowel-pick') {
-    sessions[sessionKey(state.discipline, state.mode)] = captureSession(state.discipline, state.mode);
+    const prevKey = sessionKey(state.discipline, state.mode);
+    const prevSnap = captureSession(state.discipline, state.mode);
+    if (state.mode === 'live' && isLiveRoundClosed(prevSnap)) {
+      // Ronda cerrada en Directo: no conservarla para evitar rellenar formularios viejos al volver
+      sessions[prevKey] = null;
+      if (state.discipline === 'letters') state.hasActiveLiveLetters = false;
+      else state.hasActiveLiveRound = false;
+    } else {
+      sessions[prevKey] = prevSnap;
+    }
   }
 
   state.discipline = nextDiscipline;
@@ -3102,17 +3113,20 @@ function switchContext(nextDiscipline, nextMode, { autoStartIfFresh = false } = 
   dom.liveWrapper.classList.remove('is-open');
   dom.lettersLiveWrapper.classList.remove('is-open');
 
-  const saved = sessions[sessionKey(nextDiscipline, nextMode)];
+  const nextKey = sessionKey(nextDiscipline, nextMode);
+  const saved = sessions[nextKey];
 
   if (nextMode === 'live') {
-    const hasActive =
-      nextDiscipline === 'letters'
-        ? saved?.hasActiveLiveLetters && saved.phase !== 'live-setup'
-        : saved?.hasActiveLiveRound && saved.phase !== 'live-setup';
-    if (hasActive) {
+    const action = decideLiveEntryAction(saved);
+    if (action === 'restore-round') {
       restoreSession(saved);
+    } else if (action === 'restore-draft') {
+      openLiveSetup(true, { clearForm: false });
     } else {
-      openLiveSetup(true);
+      sessions[nextKey] = null;
+      if (nextDiscipline === 'letters') state.hasActiveLiveLetters = false;
+      else state.hasActiveLiveRound = false;
+      openLiveSetup(true, { clearForm: true });
     }
   } else {
     if (saved && saved.phase !== 'welcome' && saved.phase !== 'dealing' && saved.phase !== 'vowel-pick') {
@@ -3135,7 +3149,26 @@ function setDiscipline(discipline) {
   switchContext(discipline, state.mode, { autoStartIfFresh: state.mode === 'solo' });
 }
 
-function openLiveSetup(open) {
+function resetLettersLiveForm() {
+  dom.lettersLiveInput.value = '';
+  dom.lettersLiveInput.classList.remove('is-invalid');
+  dom.lettersLiveError.textContent = '';
+  renderLettersLivePreview();
+}
+
+function resetNumbersLiveForm() {
+  dom.liveTarget.value = '';
+  dom.liveTarget.classList.remove('is-invalid');
+  for (const inp of dom.liveTileInputs) {
+    inp.value = '';
+    inp.classList.remove('is-invalid');
+  }
+  dom.liveError.textContent = '';
+  state.activeLiveSlot = 0;
+  syncLiveChipsAvailability();
+}
+
+function openLiveSetup(open, { clearForm = false } = {}) {
   const isLetters = state.discipline === 'letters';
   const wrapper = isLetters ? dom.lettersLiveWrapper : dom.liveWrapper;
   dom.liveWrapper.classList.toggle('is-open', !isLetters && open);
@@ -3144,31 +3177,41 @@ function openLiveSetup(open) {
   if (open) {
     state.roundToken++;
     stopTimer();
+    hidePresenterVerdict();
+    hideCapicuaPeek();
+    clearFeedback();
+    clearWordFeedback();
     state.phase = 'live-setup';
+
     if (isLetters) {
-      dom.lettersLiveError.textContent = '';
-      renderLettersLivePreview();
+      if (clearForm) {
+        resetLettersLiveForm();
+      } else {
+        dom.lettersLiveError.textContent = '';
+        dom.lettersLiveInput.classList.remove('is-invalid');
+        renderLettersLivePreview();
+      }
     } else {
-      dom.liveError.textContent = '';
-      syncLiveChipsAvailability();
+      if (clearForm) {
+        resetNumbersLiveForm();
+      } else {
+        dom.liveError.textContent = '';
+        syncLiveChipsAvailability();
+      }
     }
+
     syncPhaseUI();
     if (isLetters) {
       syncLettersUI();
-      // Synchronous focus inside the click gesture so iOS Safari opens the keyboard immediately
+      // Foco síncrono dentro del gesto de cambio para abrir teclado en iOS Safari y capturar la 1.ª letra
       dom.lettersLiveInput.focus({ preventScroll: true });
     } else {
       syncUI();
+      const firstEmpty = dom.liveTileInputs.find((i) => i.value.trim() === '');
+      const targetSlot = clearForm ? dom.liveTileInputs[0] : (firstEmpty || dom.liveTileInputs[0]);
+      state.activeLiveSlot = dom.liveTileInputs.indexOf(targetSlot);
+      targetSlot.focus({ preventScroll: true });
     }
-
-    setTimeout(() => {
-      if (isLetters) {
-        dom.lettersLiveInput.focus({ preventScroll: true });
-      } else {
-        const firstEmpty = dom.liveTileInputs.find((i) => i.value.trim() === '');
-        (firstEmpty || dom.liveTileInputs[0]).focus({ preventScroll: true });
-      }
-    }, 180);
   } else if (state.mode === 'live') {
     wrapper.classList.remove('is-open');
     state.phase = 'playing';

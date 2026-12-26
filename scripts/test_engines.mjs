@@ -18,7 +18,9 @@ import { fileURLToPath } from 'node:url';
 import {
   computeNumbersOp,
   createRoundClock,
+  decideLiveEntryAction,
   getRemainingDeckCounts,
+  isLiveRoundClosed,
   removeStepWithCascade,
   validateLiveNumbersInput,
 } from '../public/game-rules.js';
@@ -261,6 +263,106 @@ await test('Valida Ñ, tildes, diéresis, letras repetidas y sustitución de pal
   // Sustitución VOTO -> OJO con BZTVIOOLJO
   assert.equal(validateWord('VOTO', { requireAccents: true }).valid, true);
   assert.equal(validateWord('OJO', { requireAccents: true }).valid, true);
+});
+
+console.log('\n=== 6. Cambio de turno en Directo (Fase 2.1: Cifras <-> Letras) ===');
+
+await test('Detecta rondas cerradas por tiempo agotado, exacto o abandono (nunca por pausa)', () => {
+  // Cifras cerrada por exacto antes de tiempo
+  assert.equal(
+    isLiveRoundClosed({ discipline: 'numbers', phase: 'playing', exactReached: true, timeLeft: 25, remainingMs: 25000 }),
+    true
+  );
+  // Cifras cerrada por tiempo agotado
+  assert.equal(
+    isLiveRoundClosed({ discipline: 'numbers', phase: 'playing', exactReached: false, timeLeft: 0, remainingMs: 0 }),
+    true
+  );
+  // Cifras cerrada por abandono
+  assert.equal(
+    isLiveRoundClosed({ discipline: 'numbers', phase: 'playing', numbersAbandoned: true, timeLeft: 30, remainingMs: 30000 }),
+    true
+  );
+  // Cifras pausada con tiempo restante -> NO cerrada
+  assert.equal(
+    isLiveRoundClosed({ discipline: 'numbers', phase: 'paused', exactReached: false, timeLeft: 18, remainingMs: 18000 }),
+    false
+  );
+  // Letras cerrada por tiempo agotado / revelada
+  assert.equal(
+    isLiveRoundClosed({ discipline: 'letters', phase: 'playing', lettersRevealed: true, timeLeft: 0, remainingMs: 0 }),
+    true
+  );
+  // Letras pausada -> NO cerrada
+  assert.equal(
+    isLiveRoundClosed({ discipline: 'letters', phase: 'paused', lettersRevealed: false, timeLeft: 12, remainingMs: 12000 }),
+    false
+  );
+  // Formulario a medias (live-setup) -> NO cerrado
+  assert.equal(
+    isLiveRoundClosed({ discipline: 'numbers', phase: 'live-setup', timeLeft: 0, remainingMs: 0 }),
+    false
+  );
+});
+
+await test('Decide apertura limpia vs restauración en ambos sentidos Cifras <-> Letras', () => {
+  // Sin sesión previa -> formulario limpio
+  assert.equal(decideLiveEntryAction(null), 'fresh-setup');
+  // Ronda anterior cerrada (exacto / tiempo agotado) -> formulario limpio (no rellena con datos viejos)
+  assert.equal(
+    decideLiveEntryAction({
+      discipline: 'numbers',
+      phase: 'playing',
+      exactReached: true,
+      hasActiveLiveRound: true,
+      timeLeft: 20,
+      remainingMs: 20000,
+    }),
+    'fresh-setup'
+  );
+  assert.equal(
+    decideLiveEntryAction({
+      discipline: 'letters',
+      phase: 'playing',
+      lettersRevealed: true,
+      hasActiveLiveLetters: true,
+      timeLeft: 0,
+      remainingMs: 0,
+    }),
+    'fresh-setup'
+  );
+  // Ronda pausada accidentalmente -> restaurar ronda intacta
+  assert.equal(
+    decideLiveEntryAction({
+      discipline: 'numbers',
+      phase: 'paused',
+      exactReached: false,
+      hasActiveLiveRound: true,
+      timeLeft: 22,
+      remainingMs: 22000,
+    }),
+    'restore-round'
+  );
+  assert.equal(
+    decideLiveEntryAction({
+      discipline: 'letters',
+      phase: 'paused',
+      lettersRevealed: false,
+      hasActiveLiveLetters: true,
+      timeLeft: 15,
+      remainingMs: 15000,
+    }),
+    'restore-round'
+  );
+  // Borrador a medias en live-setup -> conservar borrador sin limpiar
+  assert.equal(
+    decideLiveEntryAction({ discipline: 'numbers', phase: 'live-setup' }),
+    'restore-draft'
+  );
+  assert.equal(
+    decideLiveEntryAction({ discipline: 'letters', phase: 'live-setup' }),
+    'restore-draft'
+  );
 });
 
 console.log(`\n=== Resumen motores JS ===`);
