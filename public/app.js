@@ -2145,12 +2145,17 @@ function syncPhaseUI() {
     dom.btnRoundReset.disabled = isDealing;
   }
 
-  // Bottom right button label
+  // Bottom right button label & primary CTA emphasis when a Solo round finishes
+  const lettersFinished =
+    isLetters && (state.lettersRevealed || (state.phase === 'playing' && state.timerEnabled && state.timeLeft === 0));
+  const roundOverSolo = state.mode === 'solo' && (isLetters ? lettersFinished : numbersFinished);
+  dom.btnPrimaryRound.classList.toggle('is-round-cta', roundOverSolo);
+
   if (state.mode === 'live') {
     dom.btnPrimaryRound.textContent = 'Editar';
     dom.btnPrimaryRound.title = isLetters ? 'Editar letras del programa' : 'Editar cifras del programa';
   } else {
-    dom.btnPrimaryRound.textContent = 'Nueva';
+    dom.btnPrimaryRound.textContent = roundOverSolo ? 'Nueva ronda' : 'Nueva';
     dom.btnPrimaryRound.title = isLetters ? 'Nuevas letras (N)' : 'Nueva cifra (N)';
   }
 

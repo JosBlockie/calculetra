@@ -543,6 +543,19 @@ select:focus-visible {
   background: color-mix(in srgb, var(--accent) 22%, var(--surface-solid));
 }
 
+.btn-outline-accent.is-round-cta {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fffcf2;
+  box-shadow: 0 4px 14px -4px rgba(var(--accent-rgb), 0.52);
+}
+
+.btn-outline-accent.is-round-cta:hover:not(:disabled) {
+  background: var(--accent-deep);
+  border-color: var(--accent-deep);
+  color: #fffcf2;
+}
+
 .btn-outline-accent:disabled,
 .btn-outline-accent.is-primary-outline:disabled {
   background: var(--surface-subtle);
@@ -2100,7 +2113,8 @@ select:focus-visible {
 }
 
 .letter-submit-btn:disabled {
-  opacity: 0.4;
+  opacity: 0.58;
+  color: color-mix(in srgb, var(--floral) 84%, transparent);
   cursor: not-allowed;
   box-shadow: none;
 }
@@ -4000,7 +4014,7 @@ kbd {
 }
 
 .numbers-board-v2 .tile-btn.is-three-digits {
-  font-size: clamp(1.25rem, 5vw, 1.65rem);
+  font-size: clamp(1.15rem, 4.5vw, 1.55rem);
   letter-spacing: -0.06em;
 }
 
@@ -4348,5 +4362,82 @@ kbd {
   .dock-btn {
     padding: 0 9px;
     font-size: 0.76rem;
+  }
+}
+
+/* ==========================================================================
+   Fase 3 — Jerarquía de pantallas, escritorio (500/660px) y pantallas bajas
+   ========================================================================== */
+
+.welcome-card {
+  padding: 22px 20px 20px;
+  gap: 14px;
+}
+
+.aitor-bubble {
+  font-size: 1.02rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.verdict-card {
+  gap: 16px;
+  padding: 14px 16px;
+}
+
+@media (max-width: 480px) {
+  .target-circle {
+    width: 122px;
+    height: 122px;
+  }
+
+  .target-number {
+    font-size: 2.05rem;
+  }
+
+  .letter-tile {
+    height: 56px;
+  }
+}
+
+@media (min-width: 768px) {
+  .topbar-inner,
+  .app {
+    max-width: 660px;
+  }
+
+  .welcome-card {
+    max-width: 500px;
+    padding: 28px 26px 24px;
+  }
+}
+
+@media (max-height: 680px) {
+  :root {
+    --avatar-welcome-hero: 108px;
+    --avatar-welcome-choice: 80px;
+  }
+
+  .welcome-card {
+    padding: 16px 18px 16px;
+    gap: 10px;
+  }
+
+  .welcome-choice-btn {
+    padding: 10px 10px;
+    gap: 6px;
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .app {
+    padding-top: 8px;
+    padding-bottom: 12px;
+    gap: 10px;
+  }
+
+  .target-circle {
+    width: 104px;
+    height: 104px;
   }
 }
