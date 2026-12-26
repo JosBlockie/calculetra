@@ -52,6 +52,10 @@ const BASE_TO_ACCENT = {
 let exactSet = null;
 let allWords = null;
 let loadPromise = null;
+let dictionaryVersion = 0;
+
+const MAX_SOLVE_CACHE = 32;
+const solveCache = new Map();
 
 export function stripAccents(str) {
   return str
@@ -91,6 +95,8 @@ export function resetDictionaryForTesting() {
   exactSet = null;
   allWords = null;
   loadPromise = null;
+  dictionaryVersion++;
+  solveCache.clear();
 }
 
 export function loadDictionaryFromText(text, { minWords = 1 } = {}) {
@@ -144,6 +150,8 @@ export function loadDictionaryFromText(text, { minWords = 1 } = {}) {
   list.length = count;
   exactSet = set;
   allWords = list;
+  dictionaryVersion++;
+  solveCache.clear();
   return count;
 }
 
@@ -251,16 +259,43 @@ function charToIdx(ch) {
   return -1;
 }
 
+function buildSolveCacheKey(rackLetters, minLength) {
+  const normalized = [];
+  for (const raw of rackLetters) {
+    const ch = stripAccents(String(raw)).trim();
+    if (ch) normalized.push(ch[0]);
+  }
+  normalized.sort();
+  return `${dictionaryVersion}|${minLength}|${normalized.join('')}`;
+}
+
 /**
  * Encuentra las palabras más largas posibles con las letras del atril.
  * Por defecto devuelve solo palabras de 5 o más letras (regla del programa).
+ * Utiliza una caché acotada (LRU) por tirada canónica, longitud mínima y versión del diccionario.
  */
 export function solveLetters(rackLetters, maxResults = 30, minLength = 5) {
   if (!allWords || rackLetters.length === 0) {
-    return { bestLength: 0, words: [], elapsedMs: 0 };
+    return { bestLength: 0, words: [], elapsedMs: 0, cached: false };
   }
 
   const t0 = performance.now();
+  const cacheKey = buildSolveCacheKey(rackLetters, minLength);
+  const cachedEntry = solveCache.get(cacheKey);
+  if (cachedEntry && cachedEntry.computedLimit >= maxResults) {
+    // Refrescar orden LRU
+    solveCache.delete(cacheKey);
+    solveCache.set(cacheKey, cachedEntry);
+    return {
+      bestLength: cachedEntry.bestLength,
+      words: cachedEntry.words.slice(0, maxResults),
+      elapsedMs: Math.round((performance.now() - t0) * 100) / 100,
+      cached: true,
+    };
+  }
+
+  // Calcular al menos 30 resultados para que una consulta de 1 palabra nunca trunque una posterior de 30
+  const computeLimit = Math.max(maxResults, 30);
   const rackLen = rackLetters.length;
   const rackCounts = new Uint8Array(27);
   for (const raw of rackLetters) {
@@ -292,24 +327,35 @@ export function solveLetters(rackLetters, maxResults = 30, minLength = 5) {
 
     if (ok) {
       if (len > bestLength) bestLength = len;
-      if (buckets[len].length < maxResults) {
+      if (buckets[len].length < computeLimit) {
         buckets[len].push(w);
       }
     }
   }
 
   const topWords = [];
-  for (let len = bestLength; len >= minLength && topWords.length < maxResults; len--) {
+  for (let len = bestLength; len >= minLength && topWords.length < computeLimit; len--) {
     for (const w of buckets[len]) {
       topWords.push(w);
-      if (topWords.length >= maxResults) break;
+      if (topWords.length >= computeLimit) break;
     }
   }
 
-  return {
+  if (solveCache.size >= MAX_SOLVE_CACHE) {
+    const oldestKey = solveCache.keys().next().value;
+    if (oldestKey !== undefined) solveCache.delete(oldestKey);
+  }
+  solveCache.set(cacheKey, {
     bestLength,
     words: topWords,
+    computedLimit: computeLimit,
+  });
+
+  return {
+    bestLength,
+    words: topWords.slice(0, maxResults),
     elapsedMs: Math.round(performance.now() - t0),
+    cached: false,
   };
 }
 

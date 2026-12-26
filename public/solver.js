@@ -8,13 +8,21 @@
  * - Prioriza la solución exacta con el menor número de pasos.
  */
 
-export function solveNumbers(initialNumbers, target) {
+export function solveNumbers(initialNumbers, target, { maxNodes = 180000 } = {}) {
   const nums = initialNumbers
     .map((n) => Number(n))
     .filter((n) => Number.isInteger(n) && n > 0);
 
   if (nums.length === 0 || !Number.isInteger(target) || target <= 0) {
-    return { exact: false, bestValue: null, diff: Infinity, steps: [], elapsedMs: 0 };
+    return {
+      exact: false,
+      exhaustive: true,
+      truncated: false,
+      bestValue: null,
+      diff: Infinity,
+      steps: [],
+      elapsedMs: 0,
+    };
   }
 
   const t0 = performance.now();
@@ -35,6 +43,8 @@ export function solveNumbers(initialNumbers, target) {
   if (bestDiff === 0) {
     return {
       exact: true,
+      exhaustive: true,
+      truncated: false,
       bestValue,
       diff: 0,
       steps: [],
@@ -46,7 +56,8 @@ export function solveNumbers(initialNumbers, target) {
   const visited = new Map();
   const currentSteps = [];
   let nodes = 0;
-  const MAX_NODES = 180000;
+  let truncated = false;
+  const MAX_NODES = maxNodes;
 
   function stateKey(arr) {
     const copy = arr.slice().sort((a, b) => a - b);
@@ -54,7 +65,10 @@ export function solveNumbers(initialNumbers, target) {
   }
 
   function search(arr, depth) {
-    if (nodes > MAX_NODES) return;
+    if (nodes >= MAX_NODES) {
+      truncated = true;
+      return;
+    }
     nodes++;
 
     // Si ya tenemos una solución exacta en <= depth pasos, no merece la pena profundizar más
@@ -146,6 +160,8 @@ export function solveNumbers(initialNumbers, target) {
 
   return {
     exact: bestDiff === 0,
+    exhaustive: !truncated,
+    truncated,
     bestValue,
     diff: bestDiff,
     steps: bestSteps,

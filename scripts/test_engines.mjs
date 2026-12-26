@@ -365,6 +365,51 @@ await test('Decide apertura limpia vs restauración en ambos sentidos Cifras <->
   );
 });
 
+console.log('\n=== 7. Fase 4: Caché acotada de solveLetters y MAX_NODES en solveNumbers ===');
+
+await test('Caché de solveLetters: limit=1 no trunca limit=30, reordenar acierta y respeta Ñ/repetidas/vacío', () => {
+  const rackA = ['B', 'Z', 'T', 'V', 'I', 'O', 'O', 'L', 'J', 'O'];
+  const rackAReordered = ['O', 'J', 'L', 'O', 'O', 'I', 'V', 'T', 'Z', 'B'];
+
+  // Primera consulta pidiendo solo 1 palabra (como checkViableLettersRack)
+  const r1 = solveLetters(rackA, 1, 5);
+  assert.equal(r1.words.length, 1);
+  assert.equal(r1.bestLength >= 5, true);
+
+  // Segunda consulta pidiendo 30 palabras con letras reordenadas -> debe acertar caché SIN truncar a 1!
+  const r30 = solveLetters(rackAReordered, 30, 5);
+  assert.equal(r30.cached, true);
+  assert.equal(r30.words.length > 1, true);
+  assert.equal(r30.bestLength, r1.bestLength);
+  assert.equal(r30.words[0], r1.words[0]);
+
+  // Tirada sin solución de 5 letras también cachea correctamente
+  const empty1 = solveLetters(['Q', 'W', 'X', 'Z', 'K', 'Q', 'W', 'X', 'Z', 'K'], 30, 5);
+  const empty2 = solveLetters(['K', 'Z', 'X', 'W', 'Q', 'K', 'Z', 'X', 'W', 'Q'], 30, 5);
+  assert.equal(empty1.bestLength, 0);
+  assert.equal(empty2.cached, true);
+  assert.deepEqual(empty2.words, []);
+
+  // Invalida caché al recargar diccionario
+  const realText = fs.readFileSync(WORDS_PATH, 'utf8');
+  loadDictionaryFromText(realText);
+  const afterReload = solveLetters(rackA, 5, 5);
+  assert.equal(afterReload.cached, false);
+  assert.equal(afterReload.bestLength, r1.bestLength);
+});
+
+await test('solveNumbers distingue búsqueda exhaustiva de búsqueda acotada por maxNodes', () => {
+  const exhaustiveSol = solveNumbers([1, 1, 2, 2, 3, 3], 999);
+  assert.equal(exhaustiveSol.exact, false);
+  assert.equal(exhaustiveSol.exhaustive, true);
+  assert.equal(exhaustiveSol.truncated, false);
+
+  // Forzar límite bajo de nodos sin tocar el valor de producción (180000)
+  const truncatedSol = solveNumbers([100, 75, 50, 25, 6, 3], 952, { maxNodes: 25 });
+  assert.equal(truncatedSol.truncated, true);
+  assert.equal(truncatedSol.exhaustive, false);
+});
+
 console.log(`\n=== Resumen motores JS ===`);
 console.log(`  Pasadas: ${passed} | Fallidas: ${failed}`);
 if (failed > 0) process.exit(1);

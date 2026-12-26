@@ -2744,7 +2744,9 @@ function celebrateOptimalApproximationOnTimeUp() {
       title: state.timerEnabled ? '¡Tiempo agotado!' : 'Ronda terminada',
       body: sol.exact
         ? `Se podía llegar al ${state.target} exacto.`
-        : `No había exacto; lo más cerca era ${sol.bestValue} (a ${sol.diff}).`,
+        : sol.exhaustive
+          ? `No había exacto; lo más cerca era ${sol.bestValue} (a ${sol.diff}).`
+          : `Mejor aproximación encontrada (búsqueda acotada): ${sol.bestValue} (a ${sol.diff}).`,
       showSolveBtn: true,
       solveLabel: 'Ver solución →',
     });
@@ -2761,7 +2763,7 @@ function celebrateOptimalApproximationOnTimeUp() {
     }
   }
 
-  if (!sol.exact && userBestDiff === sol.diff) {
+  if (!sol.exact && sol.exhaustive && userBestDiff === sol.diff) {
     const targetSnapshot = state.target;
     clearTimeout(optimalRevealTimeout);
     optimalRevealTimeout = setTimeout(() => {
@@ -2799,7 +2801,9 @@ function celebrateOptimalApproximationOnTimeUp() {
       presenter: 'david',
       variant: 'info',
       title: `Te has quedado en ${userBest} (a ${userBestDiff})`,
-      body: `No había exacto, pero se podía apurar hasta ${sol.bestValue} (a ${sol.diff}).`,
+      body: sol.exhaustive
+        ? `No había exacto, pero se podía apurar hasta ${sol.bestValue} (a ${sol.diff}).`
+        : `Búsqueda acotada: encontramos ${sol.bestValue} (a ${sol.diff}).`,
       showSolveBtn: true,
       solveLabel: 'Ver mejor aproximación →',
     });
@@ -3428,12 +3432,15 @@ async function openSolverModal() {
   dom.solverSummary.classList.toggle('is-approx', !result.exact);
   if (result.exact) {
     const stepWord = result.steps.length === 1 ? 'paso' : 'pasos';
+    const note = result.exhaustive ? '' : ' (búsqueda acotada)';
     dom.solverSummary.textContent =
       result.steps.length === 0
         ? `El objetivo ${state.target} ya está entre las fichas iniciales.`
-        : `Solución exacta para ${state.target} en ${result.steps.length} ${stepWord}.`;
+        : `Solución exacta para ${state.target} en ${result.steps.length} ${stepWord}${note}.`;
   } else {
-    dom.solverSummary.textContent = `Sin solución exacta. Mejor aproximación: ${result.bestValue} (a ${result.diff} de ${state.target}).`;
+    dom.solverSummary.textContent = result.exhaustive
+      ? `Sin solución exacta. Mejor aproximación: ${result.bestValue} (a ${result.diff} de ${state.target}).`
+      : `Búsqueda acotada sin exacto confirmado. Mejor aproximación encontrada: ${result.bestValue} (a ${result.diff} de ${state.target}).`;
   }
 
   dom.solverSteps.innerHTML = '';
