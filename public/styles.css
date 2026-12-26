@@ -55,6 +55,13 @@
   --radius-sm: 10px;
   --radius-pill: 999px;
 
+  /* Presenter Avatars (256x256 pixel-art RGBA, integer-friendly sizes) */
+  --avatar-welcome-hero: 128px;
+  --avatar-welcome-choice: 96px;
+  --avatar-vowel: 112px;
+  --avatar-verdict: 104px;
+  --avatar-capicua: 76px;
+
   /* Apple-like Motion Curves */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out: cubic-bezier(0.42, 0, 0.2, 1);
@@ -2393,21 +2400,33 @@ select:focus-visible {
   place-items: end center;
   flex-shrink: 0;
   position: relative;
+  aspect-ratio: 1 / 1;
   box-shadow:
     inset 0 1px 1px rgba(255, 255, 255, 0.38),
     0 6px 16px -6px rgba(0, 0, 0, 0.38);
 }
 
 .presenter-avatar.is-lg {
-  width: 98px;
-  height: 98px;
-  border: 2.5px solid rgba(255, 252, 242, 0.34);
+  width: var(--avatar-welcome-hero);
+  height: var(--avatar-welcome-hero);
+  border: 2.5px solid rgba(255, 252, 242, 0.36);
 }
 
 .presenter-avatar.is-md {
-  width: 74px;
-  height: 74px;
-  border: 2px solid rgba(255, 252, 242, 0.34);
+  width: var(--avatar-welcome-choice);
+  height: var(--avatar-welcome-choice);
+  border: 2px solid rgba(255, 252, 242, 0.36);
+}
+
+.vowel-prompt-card .presenter-avatar.is-lg {
+  width: var(--avatar-vowel);
+  height: var(--avatar-vowel);
+}
+
+.verdict-card .presenter-avatar {
+  width: var(--avatar-verdict);
+  height: var(--avatar-verdict);
+  border: 2.5px solid rgba(255, 252, 242, 0.36);
 }
 
 .presenter-avatar.is-aitor {
@@ -2425,13 +2444,22 @@ select:focus-visible {
 }
 
 .presenter-avatar img {
-  width: 92%;
-  height: 92%;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
   object-position: center bottom;
+  image-rendering: crisp-edges;
   image-rendering: pixelated;
   display: block;
   pointer-events: none;
+}
+
+@media (min-width: 768px) {
+  :root {
+    --avatar-welcome-hero: 144px;
+    --avatar-welcome-choice: 104px;
+    --avatar-verdict: 116px;
+  }
 }
 
 .verdict-collapsible {
@@ -3730,10 +3758,17 @@ kbd {
 }
 
 .numbers-target-stage .capicua-peek {
+  position: fixed;
   top: auto;
-  bottom: calc(100% - 16px);
-  right: 12px;
+  bottom: max(18px, env(safe-area-inset-bottom, 0px));
+  right: 16px;
   z-index: 40;
+  transform: translateY(0) rotate(4deg);
+}
+
+.numbers-target-stage .capicua-peek .capicua-avatar {
+  width: var(--avatar-capicua);
+  height: var(--avatar-capicua);
 }
 
 .numbers-target-capsule {
