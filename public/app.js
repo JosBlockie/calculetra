@@ -1,11 +1,25 @@
 import { solveNumbers } from './solver.js';
 import {
+  applyLiveTileBackspace,
+  applyLiveTilePick,
+  applyLiveTilesClear,
+  applyLiveTilesUndoClear,
+  applyTargetBackspace,
+  applyTargetDigit,
+  cloneLiveNumbersDraft,
   computeNumbersOp,
+  createLiveNumbersDraft,
   createRoundClock,
   decideLiveEntryAction,
+  getLiveDraftActiveSlot,
+  getLiveDraftFilledCount,
+  getLiveDraftRemainingDeck,
+  getLiveTargetStatus,
   getRemainingDeckCounts,
+  goToEditLiveTiles,
   isLiveRoundClosed,
   removeStepWithCascade,
+  toggleLiveSlotEdit,
   validateLiveNumbersInput,
 } from './game-rules.js';
 import {
@@ -152,7 +166,9 @@ const state = {
   toastTimeout: null,
   feedbackTimeout: null,
   wordFeedbackTimeout: null,
-  activeLiveSlot: 0,
+  liveDraft: createLiveNumbersDraft(),
+  liveKeyBuffer: '',
+  liveKeyTimeout: null,
   hasActiveLiveRound: false,
 };
 
@@ -206,10 +222,21 @@ const dom = {
 
   liveWrapper: document.getElementById('live-setup-wrapper'),
   liveForm: document.getElementById('live-form'),
-  liveTarget: document.getElementById('live-target'),
-  liveTileInputs: Array.from(document.querySelectorAll('.live-tile-input')),
-  liveError: document.getElementById('live-error'),
+  liveStep1: document.getElementById('live-step-1'),
+  liveStep2: document.getElementById('live-step-2'),
+  liveTilesCount: document.getElementById('live-tiles-count'),
+  liveSlotBtns: Array.from(document.querySelectorAll('.live-slot-btn')),
+  liveEditHint: document.getElementById('live-edit-hint'),
+  btnLiveReturnTarget: document.getElementById('btn-live-return-target'),
+  btnLiveBackspaceTile: document.getElementById('btn-live-backspace-tile'),
   btnLiveClear: document.getElementById('btn-live-clear'),
+  btnLiveUndoClear: document.getElementById('btn-live-undo-clear'),
+  btnLiveEditTiles: document.getElementById('btn-live-edit-tiles'),
+  liveTilesSummary: document.getElementById('live-tiles-summary'),
+  liveTargetDisplay: document.getElementById('live-target-display'),
+  liveTargetDigitEls: Array.from(document.querySelectorAll('[data-digit-pos]')),
+  btnLiveStart: document.getElementById('btn-live-start'),
+  liveError: document.getElementById('live-error'),
   quickChips: document.getElementById('quick-chips'),
   liveNumpad: document.getElementById('live-numpad'),
 
@@ -2169,7 +2196,6 @@ function handleCircleClick() {
   }
 
   if (state.phase === 'live-setup') {
-    dom.liveTileInputs[0].focus();
     return;
   }
 
@@ -3004,6 +3030,7 @@ function captureSession(discipline, mode) {
     remainingMs: state.remainingMs,
     hasActiveLiveRound: state.hasActiveLiveRound,
     hasActiveLiveLetters: state.hasActiveLiveLetters,
+    liveDraft: cloneLiveNumbersDraft(state.liveDraft),
   };
 }
 
@@ -3037,6 +3064,9 @@ function restoreSession(snap) {
   state.clock.setRemainingMs(state.remainingMs);
   state.hasActiveLiveRound = snap.hasActiveLiveRound;
   state.hasActiveLiveLetters = snap.hasActiveLiveLetters;
+  if (snap.liveDraft) {
+    state.liveDraft = cloneLiveNumbersDraft(snap.liveDraft);
+  }
 
   if (state.discipline === 'letters') {
     renderLetterTiles();
@@ -3166,18 +3196,26 @@ function resetLettersLiveForm() {
 }
 
 function resetNumbersLiveForm() {
-  dom.liveTarget.value = '';
-  dom.liveTarget.classList.remove('is-invalid');
-  for (const inp of dom.liveTileInputs) {
-    inp.value = '';
-    inp.classList.remove('is-invalid');
-  }
-  dom.liveError.textContent = '';
-  state.activeLiveSlot = 0;
-  syncLiveChipsAvailability();
+  clearLiveKeyBuffer();
+  state.liveDraft = createLiveNumbersDraft();
+  renderLiveNumbersWizard();
 }
 
-function openLiveSetup(open, { clearForm = false } = {}) {
+function hydrateLiveDraftFromActiveBoard() {
+  const baseTiles = state.tiles.filter((t) => !t.isDerived).map((t) => t.value);
+  if (baseTiles.length === 6 && state.target >= 101 && state.target <= 999) {
+    state.liveDraft = {
+      step: 1,
+      tiles: baseTiles.slice(0, 6),
+      editingSlot: null,
+      returnToStep2OnReplace: true,
+      targetDigits: String(state.target),
+      clearedTilesBackup: null,
+    };
+  }
+}
+
+function openLiveSetup(open, { clearForm = false, fromActiveEdit = false } = {}) {
   const isLetters = state.discipline === 'letters';
   const wrapper = isLetters ? dom.lettersLiveWrapper : dom.liveWrapper;
   dom.liveWrapper.classList.toggle('is-open', !isLetters && open);
@@ -3190,6 +3228,7 @@ function openLiveSetup(open, { clearForm = false } = {}) {
     hideCapicuaPeek();
     clearFeedback();
     clearWordFeedback();
+    clearLiveKeyBuffer();
     state.phase = 'live-setup';
 
     if (isLetters) {
@@ -3204,8 +3243,10 @@ function openLiveSetup(open, { clearForm = false } = {}) {
       if (clearForm) {
         resetNumbersLiveForm();
       } else {
-        dom.liveError.textContent = '';
-        syncLiveChipsAvailability();
+        if (fromActiveEdit) {
+          hydrateLiveDraftFromActiveBoard();
+        }
+        renderLiveNumbersWizard();
       }
     }
 
@@ -3216,10 +3257,11 @@ function openLiveSetup(open, { clearForm = false } = {}) {
       dom.lettersLiveInput.focus({ preventScroll: true });
     } else {
       syncUI();
-      const firstEmpty = dom.liveTileInputs.find((i) => i.value.trim() === '');
-      const targetSlot = clearForm ? dom.liveTileInputs[0] : (firstEmpty || dom.liveTileInputs[0]);
-      state.activeLiveSlot = dom.liveTileInputs.indexOf(targetSlot);
-      targetSlot.focus({ preventScroll: true });
+      // En Cifras en directo NO enfocamos ningún <input> de texto para evitar la píldora «Autorrellenar» en iOS.
+      // Si el foco previo estaba en un input, soltamos foco limpiamente.
+      if (document.activeElement && document.activeElement.tagName === 'INPUT') {
+        document.activeElement.blur();
+      }
     }
   } else if (state.mode === 'live') {
     wrapper.classList.remove('is-open');
@@ -3272,97 +3314,295 @@ function handleLettersLiveSubmit(e) {
   launchLiveLettersFromClean(clean);
 }
 
-function syncLiveChipsAvailability() {
-  if (!dom.quickChips) return;
-  const rawTiles = dom.liveTileInputs.map((inp) => inp.value);
-  const remaining = getRemainingDeckCounts(rawTiles);
+function clearLiveKeyBuffer() {
+  clearTimeout(state.liveKeyTimeout);
+  state.liveKeyTimeout = null;
+  state.liveKeyBuffer = '';
+}
+
+function renderLiveNumbersWizard() {
+  const d = state.liveDraft;
+  const isStep1 = d.step === 1;
+  dom.liveStep1.hidden = !isStep1;
+  dom.liveStep1.toggleAttribute('inert', !isStep1);
+  dom.liveStep2.hidden = isStep1;
+  dom.liveStep2.toggleAttribute('inert', isStep1);
+
+  const filled = getLiveDraftFilledCount(d);
+  const activeSlot = getLiveDraftActiveSlot(d);
+  dom.liveTilesCount.textContent = `${filled} de 6`;
+
+  // Botón «Volver al objetivo ›» solo visible cuando ya hay 6 fichas válidas en el paso 1
+  dom.btnLiveReturnTarget.hidden = !(isStep1 && filled === 6);
+
+  // 6 casillas-botón en orden de dictado
+  dom.liveSlotBtns.forEach((btn, idx) => {
+    const val = d.tiles[idx];
+    const isFilled = val !== null;
+    const isEditing = d.editingSlot === idx;
+    const isNext = !isFilled && d.editingSlot === null && activeSlot === idx;
+    btn.textContent = isFilled ? String(val) : '·';
+    btn.classList.toggle('is-filled', isFilled);
+    btn.classList.toggle('is-next', isNext);
+    btn.classList.toggle('is-editing', isEditing);
+    btn.setAttribute('aria-pressed', String(isEditing));
+    btn.setAttribute(
+      'aria-label',
+      isEditing
+        ? `Sustituyendo ficha ${idx + 1} (${val}). Toca de nuevo para cancelar`
+        : isFilled
+          ? `Ficha ${idx + 1}: ${val}. Toca para corregir`
+          : `Ficha ${idx + 1} vacía`
+    );
+  });
+
+  // Aviso discreto al sustituir una ficha concreta
+  if (d.editingSlot !== null) {
+    const curVal = d.tiles[d.editingSlot];
+    dom.liveEditHint.textContent = `Cambiando ficha ${d.editingSlot + 1} (${curVal}) — elige valor o tócala para cancelar`;
+    dom.liveEditHint.classList.add('is-active');
+  } else {
+    dom.liveEditHint.textContent = '';
+    dom.liveEditHint.classList.remove('is-active');
+  }
+
+  // Disponibilidad del mazo en los 14 botones (descontando provisionalmente la ficha editada)
+  const remaining = getLiveDraftRemainingDeck(d);
+  const canPickAny = activeSlot !== -1;
   for (const chip of dom.quickChips.querySelectorAll('.quick-chip')) {
     const val = Number(chip.dataset.val);
     const exhausted = (remaining[val] ?? 0) <= 0;
-    chip.disabled = exhausted;
+    chip.disabled = exhausted || !canPickAny;
     chip.classList.toggle('is-exhausted', exhausted);
   }
-}
 
-function clearLiveForm() {
-  dom.liveTarget.value = '';
-  dom.liveTarget.classList.remove('is-invalid');
-  for (const inp of dom.liveTileInputs) {
-    inp.value = '';
-    inp.classList.remove('is-invalid');
-  }
-  dom.liveError.textContent = '';
-  state.activeLiveSlot = 0;
-  syncLiveChipsAvailability();
-  dom.liveTileInputs[0].focus();
+  // Controles de borrado y vaciado
+  dom.btnLiveBackspaceTile.disabled = filled === 0;
+  dom.btnLiveClear.disabled = filled === 0;
+  dom.btnLiveClear.hidden = Boolean(d.clearedTilesBackup && filled === 0);
+  dom.btnLiveUndoClear.hidden = !(d.clearedTilesBackup && filled === 0);
+
+  // Paso 2: resumen de fichas, 3 dígitos del objetivo, error y Empezar
+  dom.liveTilesSummary.textContent = d.tiles.filter((v) => v !== null).join(' · ');
+
+  const targetStatus = getLiveTargetStatus(d);
+  dom.liveTargetDigitEls.forEach((el, idx) => {
+    const ch = d.targetDigits[idx];
+    el.textContent = ch ?? '·';
+    el.classList.toggle('is-empty', ch === undefined);
+    el.classList.toggle('is-filled', ch !== undefined);
+    el.classList.toggle('is-invalid', targetStatus.invalid);
+  });
+  dom.liveTargetDisplay.classList.toggle('is-invalid', targetStatus.invalid);
+  dom.liveError.textContent = targetStatus.error;
+
+  const backBtn = dom.liveNumpad.querySelector('[data-action="back"]');
+  if (backBtn) backBtn.disabled = d.targetDigits.length === 0;
+
+  dom.btnLiveStart.disabled = !(filled === 6 && targetStatus.ready);
 }
 
 function handleQuickChip(value) {
-  const numVal = Number(value);
-  const rawTiles = dom.liveTileInputs.map((inp) => inp.value);
-  // Si el usuario seleccionó explícitamente una casilla para corregirla (o está vacía), úsala;
-  // si no, rellena la primera casilla vacía sin alterar las demás.
-  let idx = state.activeLiveSlot;
-  if (idx < 0 || idx >= 6) {
-    idx = 0;
-  } else if (dom.liveTileInputs[idx].value.trim() !== '' && document.activeElement !== dom.liveTileInputs[idx]) {
-    const firstEmpty = dom.liveTileInputs.findIndex((inp) => inp.value.trim() === '');
-    if (firstEmpty !== -1) idx = firstEmpty;
-  }
-
-  const remaining = getRemainingDeckCounts(rawTiles, idx);
-  if ((remaining[numVal] ?? 0) <= 0) {
-    syncLiveChipsAvailability();
-    return;
-  }
-
-  dom.liveTileInputs[idx].value = String(value);
-  dom.liveTileInputs[idx].classList.remove('is-invalid');
-  dom.liveError.textContent = '';
-  syncLiveChipsAvailability();
-
-  // Advance to next empty tile, or jump to Target once all 6 are filled!
-  const nextEmpty = dom.liveTileInputs.findIndex((inp) => inp.value.trim() === '');
-  if (nextEmpty !== -1) {
-    state.activeLiveSlot = nextEmpty;
-    dom.liveTileInputs[nextEmpty].focus();
-  } else {
-    state.activeLiveSlot = 5;
-    dom.liveTarget.focus();
-  }
+  clearLiveKeyBuffer();
+  const res = applyLiveTilePick(state.liveDraft, value);
+  if (!res.ok) return;
+  state.liveDraft = res.draft;
+  renderLiveNumbersWizard();
 }
 
-function handleLiveSubmit(e) {
-  e.preventDefault();
-  dom.liveError.textContent = '';
+function handleLiveTileBackspace() {
+  clearLiveKeyBuffer();
+  state.liveDraft = applyLiveTileBackspace(state.liveDraft);
+  renderLiveNumbersWizard();
+}
 
-  const rawTiles = dom.liveTileInputs.map((inp) => inp.value);
-  const validation = validateLiveNumbersInput(rawTiles, dom.liveTarget.value);
-  const invalidSet = new Set(validation.invalidSlots);
+function handleLiveTilesClear() {
+  clearLiveKeyBuffer();
+  state.liveDraft = applyLiveTilesClear(state.liveDraft);
+  renderLiveNumbersWizard();
+}
 
-  dom.liveTileInputs.forEach((inp, idx) => {
-    inp.classList.toggle('is-invalid', invalidSet.has(idx));
-  });
-  dom.liveTarget.classList.toggle('is-invalid', !validation.targetValid);
-  syncLiveChipsAvailability();
+function handleLiveTilesUndoClear() {
+  clearLiveKeyBuffer();
+  state.liveDraft = applyLiveTilesUndoClear(state.liveDraft);
+  renderLiveNumbersWizard();
+}
 
+function handleLiveSlotClick(idx) {
+  clearLiveKeyBuffer();
+  state.liveDraft = toggleLiveSlotEdit(state.liveDraft, idx);
+  renderLiveNumbersWizard();
+}
+
+function handleLiveEditTiles() {
+  clearLiveKeyBuffer();
+  state.liveDraft = goToEditLiveTiles(state.liveDraft);
+  renderLiveNumbersWizard();
+}
+
+function handleLiveReturnToTarget() {
+  if (getLiveDraftFilledCount(state.liveDraft) !== 6) return;
+  clearLiveKeyBuffer();
+  state.liveDraft = {
+    ...cloneLiveNumbersDraft(state.liveDraft),
+    step: 2,
+    editingSlot: null,
+    returnToStep2OnReplace: false,
+  };
+  renderLiveNumbersWizard();
+}
+
+function handleLiveTargetDigit(digit) {
+  state.liveDraft = applyTargetDigit(state.liveDraft, digit);
+  renderLiveNumbersWizard();
+}
+
+function handleLiveTargetBackspace() {
+  state.liveDraft = applyTargetBackspace(state.liveDraft);
+  renderLiveNumbersWizard();
+}
+
+function handleLiveStart() {
+  if (state.phase !== 'live-setup' || state.discipline !== 'numbers') return;
+  const d = state.liveDraft;
+  const validation = validateLiveNumbersInput(
+    d.tiles.map((v) => (v === null ? '' : String(v))),
+    d.targetDigits
+  );
   if (!validation.valid) {
     dom.liveError.textContent = validation.errorMessage;
-    if (validation.invalidSlots.length > 0) {
-      const firstIdx = validation.invalidSlots[0];
-      state.activeLiveSlot = firstIdx;
-      dom.liveTileInputs[firstIdx].focus();
-    } else if (!validation.targetValid) {
-      dom.liveTarget.focus();
-    }
     return;
   }
 
+  clearLiveKeyBuffer();
   state.hasActiveLiveRound = true;
   ensureAudio();
   dom.liveWrapper.classList.remove('is-open');
   loadBoard(validation.target, validation.nums, { phase: 'playing', startTimer: state.timerEnabled });
   triggerCapicuaPeek(validation.target);
+}
+
+function commitLiveKeyBuffer() {
+  const buf = state.liveKeyBuffer;
+  clearLiveKeyBuffer();
+  if (!buf) return;
+  const val = Number(buf);
+  const res = applyLiveTilePick(state.liveDraft, val);
+  if (res.ok) {
+    state.liveDraft = res.draft;
+    renderLiveNumbersWizard();
+  }
+}
+
+function handleLiveSetupKeydown(e) {
+  if (state.discipline !== 'numbers' || state.mode !== 'live' || state.phase !== 'live-setup') {
+    return false;
+  }
+  if (e.metaKey || e.ctrlKey || e.altKey) return false;
+
+  const key = e.key;
+  if (state.liveDraft.step === 1) {
+    if (/^[0-9]$/.test(key)) {
+      e.preventDefault();
+      const nextBuf = state.liveKeyBuffer + key;
+      const officialStrs = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '25', '50', '75', '100'];
+      const isPrefixOfLonger = (s) => officialStrs.some((o) => o.length > s.length && o.startsWith(s));
+      const isExact = (s) => officialStrs.includes(s);
+
+      if (isExact(nextBuf) || isPrefixOfLonger(nextBuf)) {
+        state.liveKeyBuffer = nextBuf;
+        clearTimeout(state.liveKeyTimeout);
+        if (isExact(nextBuf) && !isPrefixOfLonger(nextBuf)) {
+          commitLiveKeyBuffer();
+        } else {
+          state.liveKeyTimeout = setTimeout(commitLiveKeyBuffer, 550);
+        }
+      } else {
+        // El nuevo dígito no extiende el buffer previo -> confirmar el previo y procesar el nuevo
+        commitLiveKeyBuffer();
+        if (state.liveDraft.step === 1) {
+          if (isExact(key) && !isPrefixOfLonger(key)) {
+            const res = applyLiveTilePick(state.liveDraft, Number(key));
+            if (res.ok) {
+              state.liveDraft = res.draft;
+              renderLiveNumbersWizard();
+            }
+          } else if (isPrefixOfLonger(key)) {
+            state.liveKeyBuffer = key;
+            state.liveKeyTimeout = setTimeout(commitLiveKeyBuffer, 550);
+          }
+        }
+      }
+      return true;
+    }
+    if (key === 'Enter' || key === ' ' || key === ',') {
+      if (state.liveKeyBuffer) {
+        e.preventDefault();
+        commitLiveKeyBuffer();
+        return true;
+      }
+      return false;
+    }
+    if (key === 'Backspace') {
+      e.preventDefault();
+      if (state.liveKeyBuffer) {
+        state.liveKeyBuffer = state.liveKeyBuffer.slice(0, -1);
+        if (!state.liveKeyBuffer) clearLiveKeyBuffer();
+      } else {
+        handleLiveTileBackspace();
+      }
+      return true;
+    }
+    if (key === 'Escape' && state.liveDraft.editingSlot !== null) {
+      e.preventDefault();
+      state.liveDraft = toggleLiveSlotEdit(state.liveDraft, state.liveDraft.editingSlot);
+      renderLiveNumbersWizard();
+      return true;
+    }
+    return false;
+  }
+
+  // Paso 2 (objetivo)
+  if (/^[0-9]$/.test(key)) {
+    e.preventDefault();
+    handleLiveTargetDigit(key);
+    return true;
+  }
+  if (key === 'Backspace') {
+    e.preventDefault();
+    handleLiveTargetBackspace();
+    return true;
+  }
+  if (key === 'Enter') {
+    e.preventDefault();
+    handleLiveStart();
+    return true;
+  }
+  return false;
+}
+
+function handleLiveSetupPaste(e) {
+  if (state.discipline !== 'numbers' || state.mode !== 'live' || state.phase !== 'live-setup') return;
+  if (document.querySelector('dialog[open]')) return;
+  const text = e.clipboardData?.getData('text') || '';
+  if (!text) return;
+  e.preventDefault();
+
+  if (state.liveDraft.step === 1) {
+    const tokens = text.match(/\d+/g) || [];
+    for (const tok of tokens) {
+      if (state.liveDraft.step !== 1) break;
+      const res = applyLiveTilePick(state.liveDraft, Number(tok));
+      if (res.ok) state.liveDraft = res.draft;
+    }
+    renderLiveNumbersWizard();
+  } else {
+    const digits = text.replace(/\D/g, '').slice(0, 3);
+    for (const ch of digits) {
+      state.liveDraft = applyTargetDigit(state.liveDraft, ch);
+    }
+    renderLiveNumbersWizard();
+  }
 }
 
 /* ==========================================================================
@@ -3561,6 +3801,11 @@ function handleGlobalKeydown(e) {
       e.preventDefault();
       handleCircleClick();
     }
+    return;
+  }
+
+  if (state.phase === 'live-setup') {
+    handleLiveSetupKeydown(e);
     return;
   }
 
@@ -3881,7 +4126,7 @@ function bindEvents() {
   dom.btnPrimaryRound.addEventListener('click', () => {
     scrollToTopSmooth();
     if (state.mode === 'live') {
-      openLiveSetup(true);
+      openLiveSetup(true, { fromActiveEdit: state.discipline === 'numbers' });
     } else {
       startReadyCountdown();
     }
@@ -3988,95 +4233,33 @@ function bindEvents() {
     dom.lettersLiveInput.focus();
   });
 
-  // Live form events (1º 6 fichas, 2º Objetivo)
-  dom.btnLiveClear.addEventListener('click', clearLiveForm);
-  dom.liveForm.addEventListener('submit', handleLiveSubmit);
-
-  dom.liveTileInputs.forEach((inp, idx) => {
-    inp.addEventListener('click', () => {
-      state.activeLiveSlot = idx;
-      if (inp.readOnly && inp.value !== '') {
-        inp.value = '';
-        inp.classList.remove('is-invalid');
-        syncLiveChipsAvailability();
-      }
-    });
-    inp.addEventListener('focus', () => {
-      state.activeLiveSlot = idx;
-      inp.select();
-    });
-    inp.addEventListener('input', () => {
-      inp.value = inp.value.replace(/\D/g, '').slice(0, 3);
-      inp.classList.remove('is-invalid');
-      dom.liveError.textContent = '';
-      syncLiveChipsAvailability();
-    });
-    inp.addEventListener('paste', (e) => {
-      e.preventDefault();
-      const pasted = (e.clipboardData?.getData('text') || '').replace(/\D/g, '').slice(0, 3);
-      inp.value = pasted;
-      inp.classList.remove('is-invalid');
-      dom.liveError.textContent = '';
-      syncLiveChipsAvailability();
-    });
-    inp.addEventListener('keydown', (e) => {
-      if (e.key === ' ' || e.key === 'ArrowRight') {
-        e.preventDefault();
-        if (idx < 5) dom.liveTileInputs[idx + 1].focus();
-        else dom.liveTarget.focus();
-      } else if (e.key === 'ArrowLeft' && idx > 0) {
-        e.preventDefault();
-        dom.liveTileInputs[idx - 1].focus();
-      } else if (e.key === 'Enter') {
-        // Jump to next empty tile or target instead of submitting prematurely
-        const nextEmpty = dom.liveTileInputs.findIndex((el, i) => i > idx && el.value.trim() === '');
-        if (nextEmpty !== -1) {
-          e.preventDefault();
-          dom.liveTileInputs[nextEmpty].focus();
-        } else if (dom.liveTarget.value.trim() === '') {
-          e.preventDefault();
-          dom.liveTarget.focus();
-        }
-      }
-    });
+  // Live Cifras 2-step wizard events (botones reales, sin inputs enfocados)
+  dom.liveSlotBtns.forEach((btn, idx) => {
+    btn.addEventListener('click', () => handleLiveSlotClick(idx));
   });
-
-  dom.liveTarget.addEventListener('input', () => {
-    dom.liveTarget.value = dom.liveTarget.value.replace(/\D/g, '').slice(0, 3);
-    dom.liveTarget.classList.remove('is-invalid');
-  });
-
   dom.quickChips.addEventListener('click', (e) => {
     const chip = e.target.closest('.quick-chip');
-    if (!chip) return;
+    if (!chip || chip.disabled) return;
     handleQuickChip(chip.dataset.val);
   });
-
-  // On coarse touch devices (mobile/tablet), keep system keyboard closed for Cifras live setup
-  // since the user has the quick tile chips + built-in numeric keypad
-  if (window.matchMedia?.('(pointer: coarse)').matches) {
-    dom.liveTarget.readOnly = true;
-    for (const inp of dom.liveTileInputs) {
-      inp.readOnly = true;
-    }
-  }
+  dom.btnLiveBackspaceTile.addEventListener('click', handleLiveTileBackspace);
+  dom.btnLiveClear.addEventListener('click', handleLiveTilesClear);
+  dom.btnLiveUndoClear.addEventListener('click', handleLiveTilesUndoClear);
+  dom.btnLiveEditTiles.addEventListener('click', handleLiveEditTiles);
+  dom.btnLiveReturnTarget.addEventListener('click', handleLiveReturnToTarget);
+  dom.btnLiveStart.addEventListener('click', handleLiveStart);
 
   dom.liveNumpad.addEventListener('click', (e) => {
     const key = e.target.closest('.numpad-key');
-    if (!key) return;
-    dom.liveTarget.classList.remove('is-invalid');
-    dom.liveError.textContent = '';
-
+    if (!key || key.disabled) return;
     if (key.dataset.digit !== undefined) {
-      if (dom.liveTarget.value.length < 3) {
-        dom.liveTarget.value += key.dataset.digit;
-      }
+      handleLiveTargetDigit(key.dataset.digit);
     } else if (key.dataset.action === 'back') {
-      dom.liveTarget.value = dom.liveTarget.value.slice(0, -1);
-    } else if (key.dataset.action === 'clear') {
-      dom.liveTarget.value = '';
+      handleLiveTargetBackspace();
     }
   });
+
+  document.addEventListener('paste', handleLiveSetupPaste);
 
   for (const btn of dom.opBtns) {
     btn.addEventListener('click', () => handleOperatorClick(btn.dataset.op));

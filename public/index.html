@@ -196,76 +196,134 @@
       </div>
     </section>
 
-    <!-- Panel colapsable del modo En directo (orden real: 1º las 6 fichas, 2º el objetivo) -->
+    <!-- Panel de Cifras en directo (flujo rápido en 2 pasos · 10 toques · sin inputs de texto en móvil) -->
     <section id="live-setup-wrapper" class="collapsible" aria-label="Configurar cifras del programa en directo">
       <div class="collapsible-inner">
-        <div class="card live-card">
-          <form id="live-form" class="live-form" novalidate>
-            <!-- Paso 1: 6 fichas -->
-            <div class="live-block">
-              <div class="live-block-head">
-                <span class="field-label">1. Las 6 fichas</span>
-                <button type="button" id="btn-live-clear" class="text-btn">Limpiar</button>
-              </div>
-              <div class="live-six-grid" id="live-six-grid">
-                <input class="live-input live-tile-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" placeholder="·" aria-label="Ficha 1" autocomplete="off" data-slot="0">
-                <input class="live-input live-tile-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" placeholder="·" aria-label="Ficha 2" autocomplete="off" data-slot="1">
-                <input class="live-input live-tile-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" placeholder="·" aria-label="Ficha 3" autocomplete="off" data-slot="2">
-                <input class="live-input live-tile-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" placeholder="·" aria-label="Ficha 4" autocomplete="off" data-slot="3">
-                <input class="live-input live-tile-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" placeholder="·" aria-label="Ficha 5" autocomplete="off" data-slot="4">
-                <input class="live-input live-tile-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" placeholder="·" aria-label="Ficha 6" autocomplete="off" data-slot="5">
+        <div class="card live-card live-wizard-card">
+          <div id="live-form" class="live-form">
+            <!-- PASO 1 DE 2: Elige las fichas -->
+            <div id="live-step-1" class="live-step" aria-labelledby="live-step-1-title">
+              <div class="live-step-head">
+                <div class="live-step-title-group">
+                  <span class="live-step-kicker">1 de 2</span>
+                  <h2 id="live-step-1-title" class="live-step-title">Elige las fichas</h2>
+                </div>
+                <div class="live-step-head-right">
+                  <button type="button" id="btn-live-return-target" class="live-step-link-btn" hidden>
+                    Volver al objetivo ›
+                  </button>
+                  <span id="live-tiles-count" class="live-count-badge" aria-live="polite">0 de 6</span>
+                </div>
               </div>
 
-              <div class="quick-chips" id="quick-chips" aria-label="Selección rápida de fichas">
-                <div class="quick-chips-row is-large-row" role="group" aria-label="Fichas grandes">
-                  <button type="button" class="quick-chip is-large" data-val="100">100</button>
-                  <button type="button" class="quick-chip is-large" data-val="75">75</button>
-                  <button type="button" class="quick-chip is-large" data-val="50">50</button>
-                  <button type="button" class="quick-chip is-large" data-val="25">25</button>
-                </div>
-                <div class="quick-chips-row is-small-row" role="group" aria-label="Fichas del 10 al 6">
-                  <button type="button" class="quick-chip" data-val="10">10</button>
-                  <button type="button" class="quick-chip" data-val="9">9</button>
-                  <button type="button" class="quick-chip" data-val="8">8</button>
-                  <button type="button" class="quick-chip" data-val="7">7</button>
-                  <button type="button" class="quick-chip" data-val="6">6</button>
-                </div>
-                <div class="quick-chips-row is-small-row" role="group" aria-label="Fichas del 5 al 1">
-                  <button type="button" class="quick-chip" data-val="5">5</button>
-                  <button type="button" class="quick-chip" data-val="4">4</button>
-                  <button type="button" class="quick-chip" data-val="3">3</button>
-                  <button type="button" class="quick-chip" data-val="2">2</button>
+              <!-- 6 posiciones en 2 filas de 3 (botones reales, nunca inputs enfocados) -->
+              <div class="live-six-grid live-slot-btns" id="live-six-grid" role="group" aria-label="Las seis fichas seleccionadas">
+                <button type="button" class="live-slot-btn" data-slot="0" aria-label="Ficha 1 vacía">·</button>
+                <button type="button" class="live-slot-btn" data-slot="1" aria-label="Ficha 2 vacía">·</button>
+                <button type="button" class="live-slot-btn" data-slot="2" aria-label="Ficha 3 vacía">·</button>
+                <button type="button" class="live-slot-btn" data-slot="3" aria-label="Ficha 4 vacía">·</button>
+                <button type="button" class="live-slot-btn" data-slot="4" aria-label="Ficha 5 vacía">·</button>
+                <button type="button" class="live-slot-btn" data-slot="5" aria-label="Ficha 6 vacía">·</button>
+              </div>
+
+              <p id="live-edit-hint" class="live-edit-hint" role="status" aria-live="polite"></p>
+
+              <!-- Selector fijo: 1-5 · 6-10 · 25-100 -->
+              <div class="quick-chips live-picker-rows" id="quick-chips" aria-label="Selector de fichas oficiales">
+                <div class="quick-chips-row is-small-row" role="group" aria-label="Fichas del 1 al 5">
                   <button type="button" class="quick-chip" data-val="1">1</button>
+                  <button type="button" class="quick-chip" data-val="2">2</button>
+                  <button type="button" class="quick-chip" data-val="3">3</button>
+                  <button type="button" class="quick-chip" data-val="4">4</button>
+                  <button type="button" class="quick-chip" data-val="5">5</button>
+                </div>
+                <div class="quick-chips-row is-small-row" role="group" aria-label="Fichas del 6 al 10">
+                  <button type="button" class="quick-chip" data-val="6">6</button>
+                  <button type="button" class="quick-chip" data-val="7">7</button>
+                  <button type="button" class="quick-chip" data-val="8">8</button>
+                  <button type="button" class="quick-chip" data-val="9">9</button>
+                  <button type="button" class="quick-chip" data-val="10">10</button>
+                </div>
+                <div class="quick-chips-row is-large-row" role="group" aria-label="Fichas grandes">
+                  <button type="button" class="quick-chip is-large" data-val="25">25</button>
+                  <button type="button" class="quick-chip is-large" data-val="50">50</button>
+                  <button type="button" class="quick-chip is-large" data-val="75">75</button>
+                  <button type="button" class="quick-chip is-large" data-val="100">100</button>
                 </div>
               </div>
-            </div>
 
-            <!-- Paso 2: Objetivo + teclado numérico compacto + botón Empezar -->
-            <div class="live-bottom-row">
-              <div class="live-target-group">
-                <label for="live-target" class="field-label">2. Objetivo (101–999)</label>
-                <input id="live-target" class="live-input live-input-target" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" placeholder="···" autocomplete="off">
+              <!-- Borrar última (ancho y visible) -->
+              <button type="button" id="btn-live-backspace-tile" class="live-backspace-wide-btn" disabled>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/>
+                  <line x1="18" y1="9" x2="12" y2="15"/>
+                  <line x1="12" y1="9" x2="18" y2="15"/>
+                </svg>
+                <span>Borrar última</span>
+              </button>
+
+              <!-- Vaciar fichas (separado, secundario) / Deshacer vaciado -->
+              <div class="live-secondary-row">
+                <button type="button" id="btn-live-clear" class="live-clear-secondary-btn" disabled>
+                  Vaciar fichas
+                </button>
+                <button type="button" id="btn-live-undo-clear" class="live-undo-clear-btn" hidden>
+                  Deshacer vaciado
+                </button>
               </div>
-              <button type="submit" id="btn-live-start" class="btn btn-primary live-submit-btn">Empezar</button>
             </div>
 
-            <div class="numpad" id="live-numpad" role="group" aria-label="Teclado numérico para el objetivo">
-              <button type="button" class="numpad-key" data-digit="1">1</button>
-              <button type="button" class="numpad-key" data-digit="2">2</button>
-              <button type="button" class="numpad-key" data-digit="3">3</button>
-              <button type="button" class="numpad-key" data-digit="4">4</button>
-              <button type="button" class="numpad-key" data-digit="5">5</button>
-              <button type="button" class="numpad-key" data-digit="6">6</button>
-              <button type="button" class="numpad-key" data-digit="7">7</button>
-              <button type="button" class="numpad-key" data-digit="8">8</button>
-              <button type="button" class="numpad-key" data-digit="9">9</button>
-              <button type="button" class="numpad-key numpad-key-muted" data-action="clear" aria-label="Borrar objetivo">C</button>
-              <button type="button" class="numpad-key" data-digit="0">0</button>
-              <button type="button" class="numpad-key numpad-key-muted" data-action="back" aria-label="Borrar último dígito">⌫</button>
-            </div>
+            <!-- PASO 2 DE 2: Escribe el objetivo -->
+            <div id="live-step-2" class="live-step" hidden inert aria-labelledby="live-step-2-title">
+              <div class="live-step-2-top">
+                <button type="button" id="btn-live-edit-tiles" class="live-back-btn">
+                  ‹ Editar fichas
+                </button>
+                <span id="live-tiles-summary" class="live-tiles-summary" aria-label="Fichas elegidas"></span>
+              </div>
 
-            <p id="live-error" class="inline-error" role="status" aria-live="polite"></p>
-          </form>
+              <div class="live-target-header">
+                <h2 id="live-step-2-title" class="live-step-title">Escribe el objetivo</h2>
+                <span class="live-target-range">101–999</span>
+              </div>
+
+              <!-- 3 posiciones grandes, no editables (evita menú Autorrellenar en iOS) -->
+              <output id="live-target-display" class="live-target-digits" aria-live="polite" aria-label="Objetivo">
+                <span class="live-target-digit is-empty" data-digit-pos="0">·</span>
+                <span class="live-target-digit is-empty" data-digit-pos="1">·</span>
+                <span class="live-target-digit is-empty" data-digit-pos="2">·</span>
+              </output>
+
+              <p id="live-error" class="inline-error live-step-error" role="status" aria-live="polite"></p>
+
+              <!-- Teclado de teléfono (sin C ambigua, 0 centrado, Borrar claro a la derecha) -->
+              <div class="numpad live-phone-numpad" id="live-numpad" role="group" aria-label="Teclado numérico para el objetivo">
+                <button type="button" class="numpad-key" data-digit="1">1</button>
+                <button type="button" class="numpad-key" data-digit="2">2</button>
+                <button type="button" class="numpad-key" data-digit="3">3</button>
+                <button type="button" class="numpad-key" data-digit="4">4</button>
+                <button type="button" class="numpad-key" data-digit="5">5</button>
+                <button type="button" class="numpad-key" data-digit="6">6</button>
+                <button type="button" class="numpad-key" data-digit="7">7</button>
+                <button type="button" class="numpad-key" data-digit="8">8</button>
+                <button type="button" class="numpad-key" data-digit="9">9</button>
+                <span class="numpad-spacer" aria-hidden="true"></span>
+                <button type="button" class="numpad-key" data-digit="0">0</button>
+                <button type="button" class="numpad-key numpad-key-back" data-action="back" aria-label="Borrar último dígito">
+                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/>
+                    <line x1="18" y1="9" x2="12" y2="15"/>
+                    <line x1="12" y1="9" x2="18" y2="15"/>
+                  </svg>
+                  <span class="numpad-back-label">Borrar</span>
+                </button>
+              </div>
+
+              <button type="button" id="btn-live-start" class="btn btn-primary live-start-full-btn" disabled>
+                Empezar
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </section>

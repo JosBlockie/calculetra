@@ -298,3 +298,185 @@ export function decideLiveEntryAction(savedSnap) {
       : Boolean(savedSnap.hasActiveLiveRound);
   return hasActive ? 'restore-round' : 'fresh-setup';
 }
+
+/* ==========================================================================
+   Estado puro del flujo en 2 pasos de Cifras en directo (10 toques)
+   ========================================================================== */
+
+export function createLiveNumbersDraft() {
+  return {
+    step: 1, // 1: Elige las fichas | 2: Escribe el objetivo
+    tiles: [null, null, null, null, null, null],
+    editingSlot: null, // índice 0..5 cuando se sustituye una ficha concreta
+    returnToStep2OnReplace: false, // true al venir de "Editar fichas"
+    targetDigits: '',
+    clearedTilesBackup: null, // permite "Deshacer vaciado" con 1 toque sin tocar el objetivo
+  };
+}
+
+export function cloneLiveNumbersDraft(draft) {
+  return {
+    step: draft.step,
+    tiles: draft.tiles.slice(),
+    editingSlot: draft.editingSlot,
+    returnToStep2OnReplace: Boolean(draft.returnToStep2OnReplace),
+    targetDigits: draft.targetDigits,
+    clearedTilesBackup: draft.clearedTilesBackup ? draft.clearedTilesBackup.slice() : null,
+  };
+}
+
+export function getLiveDraftFilledCount(draft) {
+  return draft.tiles.filter((v) => v !== null).length;
+}
+
+export function getLiveDraftActiveSlot(draft) {
+  if (draft.editingSlot !== null) return draft.editingSlot;
+  const firstEmpty = draft.tiles.indexOf(null);
+  return firstEmpty; // -1 si las 6 están llenas
+}
+
+export function getLiveDraftRemainingDeck(draft) {
+  const excludeIdx = draft.editingSlot !== null ? draft.editingSlot : -1;
+  return getRemainingDeckCounts(
+    draft.tiles.map((v) => (v === null ? '' : String(v))),
+    excludeIdx
+  );
+}
+
+/**
+ * Selecciona una ficha del mazo oficial en el paso 1.
+ * Devuelve { ok, autoAdvanced, replacedSlot, draft }.
+ */
+export function applyLiveTilePick(draft, rawVal) {
+  const v = Number(rawVal);
+  if (!isOfficialTileValue(v)) return { ok: false, autoAdvanced: false, draft };
+
+  const targetIdx = getLiveDraftActiveSlot(draft);
+  if (targetIdx < 0 || targetIdx >= 6) return { ok: false, autoAdvanced: false, draft };
+
+  const remaining = getLiveDraftRemainingDeck(draft);
+  if ((remaining[v] ?? 0) <= 0) return { ok: false, autoAdvanced: false, draft };
+
+  const next = cloneLiveNumbersDraft(draft);
+  const wasEditing = next.editingSlot !== null;
+  next.tiles[targetIdx] = v;
+  next.clearedTilesBackup = null;
+
+  let autoAdvanced = false;
+  if (wasEditing) {
+    next.editingSlot = null;
+    if (next.returnToStep2OnReplace && getLiveDraftFilledCount(next) === 6) {
+      next.step = 2;
+      next.returnToStep2OnReplace = false;
+      autoAdvanced = true;
+    }
+  } else if (getLiveDraftFilledCount(next) === 6) {
+    next.step = 2;
+    next.returnToStep2OnReplace = false;
+    autoAdvanced = true;
+  }
+
+  return { ok: true, autoAdvanced, replacedSlot: targetIdx, draft: next };
+}
+
+/**
+ * Toca una casilla ocupada para sustituirla (o cancela si ya estaba activa).
+ */
+export function toggleLiveSlotEdit(draft, idx) {
+  if (idx < 0 || idx >= 6) return draft;
+  const next = cloneLiveNumbersDraft(draft);
+  if (next.editingSlot === idx) {
+    next.editingSlot = null;
+    return next;
+  }
+  if (next.tiles[idx] !== null) {
+    next.editingSlot = idx;
+  } else {
+    next.editingSlot = null;
+  }
+  return next;
+}
+
+/**
+ * Borra la última ficha introducida (o la editada) sin tocar el objetivo.
+ */
+export function applyLiveTileBackspace(draft) {
+  const next = cloneLiveNumbersDraft(draft);
+  next.clearedTilesBackup = null;
+  if (next.editingSlot !== null) {
+    next.tiles[next.editingSlot] = null;
+    next.editingSlot = null;
+    next.returnToStep2OnReplace = false;
+    return next;
+  }
+  for (let i = 5; i >= 0; i--) {
+    if (next.tiles[i] !== null) {
+      next.tiles[i] = null;
+      next.returnToStep2OnReplace = false;
+      return next;
+    }
+  }
+  return next;
+}
+
+/**
+ * Vacía las 6 fichas conservando el objetivo y guardando copia para "Deshacer vaciado".
+ */
+export function applyLiveTilesClear(draft) {
+  if (getLiveDraftFilledCount(draft) === 0) return draft;
+  const next = cloneLiveNumbersDraft(draft);
+  next.clearedTilesBackup = next.tiles.slice();
+  next.tiles = [null, null, null, null, null, null];
+  next.editingSlot = null;
+  next.returnToStep2OnReplace = false;
+  return next;
+}
+
+export function applyLiveTilesUndoClear(draft) {
+  if (!draft.clearedTilesBackup) return draft;
+  const next = cloneLiveNumbersDraft(draft);
+  next.tiles = next.clearedTilesBackup.slice();
+  next.clearedTilesBackup = null;
+  next.editingSlot = null;
+  return next;
+}
+
+export function goToEditLiveTiles(draft) {
+  const next = cloneLiveNumbersDraft(draft);
+  next.step = 1;
+  next.editingSlot = null;
+  next.returnToStep2OnReplace = getLiveDraftFilledCount(next) === 6;
+  return next;
+}
+
+export function applyTargetDigit(draft, digitChar) {
+  if (!/^[0-9]$/.test(String(digitChar))) return draft;
+  if (draft.targetDigits.length >= 3) return draft;
+  const next = cloneLiveNumbersDraft(draft);
+  next.targetDigits += String(digitChar);
+  return next;
+}
+
+export function applyTargetBackspace(draft) {
+  if (draft.targetDigits.length === 0) return draft;
+  const next = cloneLiveNumbersDraft(draft);
+  next.targetDigits = next.targetDigits.slice(0, -1);
+  return next;
+}
+
+export function getLiveTargetStatus(draft) {
+  const d = draft.targetDigits;
+  if (d.length < 3) {
+    return { ready: false, invalid: false, value: null, error: '' };
+  }
+  const num = Number(d);
+  if (isValidTargetValue(num)) {
+    return { ready: true, invalid: false, value: num, error: '' };
+  }
+  return {
+    ready: false,
+    invalid: true,
+    value: null,
+    error: `El objetivo debe estar entre ${MIN_TARGET} y ${MAX_TARGET}.`,
+  };
+}

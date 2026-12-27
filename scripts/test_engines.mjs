@@ -16,12 +16,24 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  applyLiveTileBackspace,
+  applyLiveTilePick,
+  applyLiveTilesClear,
+  applyLiveTilesUndoClear,
+  applyTargetBackspace,
+  applyTargetDigit,
   computeNumbersOp,
+  createLiveNumbersDraft,
   createRoundClock,
   decideLiveEntryAction,
+  getLiveDraftFilledCount,
+  getLiveDraftRemainingDeck,
+  getLiveTargetStatus,
   getRemainingDeckCounts,
+  goToEditLiveTiles,
   isLiveRoundClosed,
   removeStepWithCascade,
+  toggleLiveSlotEdit,
   validateLiveNumbersInput,
 } from '../public/game-rules.js';
 import { solveNumbers } from '../public/solver.js';
@@ -408,6 +420,82 @@ await test('solveNumbers distingue búsqueda exhaustiva de búsqueda acotada por
   const truncatedSol = solveNumbers([100, 75, 50, 25, 6, 3], 952, { maxNodes: 25 });
   assert.equal(truncatedSol.truncated, true);
   assert.equal(truncatedSol.exhaustive, false);
+});
+
+console.log('\n=== 8. Cifras en directo (2 pasos · 10 toques · corrección y preservación) ===');
+
+await test('Flujo 10 toques: 2, 2, 7, 10, 25, 100 avanza a paso 2 con objetivo vacío y acepta 742, 101, 999, 777 (rechaza 100)', () => {
+  let d = createLiveNumbersDraft();
+  for (const v of [2, 2, 7, 10, 25]) {
+    const r = applyLiveTilePick(d, v);
+    assert.equal(r.ok, true);
+    assert.equal(r.autoAdvanced, false);
+    d = r.draft;
+  }
+  // 2 ya está agotado (2 copias)
+  assert.equal(getLiveDraftRemainingDeck(d)[2], 0);
+  assert.equal(applyLiveTilePick(d, 2).ok, false);
+
+  // 6.ª ficha (100) avanza automáticamente al paso 2 con objetivo vacío
+  const r6 = applyLiveTilePick(d, 100);
+  assert.equal(r6.ok, true);
+  assert.equal(r6.autoAdvanced, true);
+  d = r6.draft;
+  assert.equal(d.step, 2);
+  assert.equal(d.targetDigits, '');
+
+  // Probar 742 (3 toques)
+  d = applyTargetDigit(applyTargetDigit(applyTargetDigit(d, '7'), '4'), '2');
+  assert.deepEqual(getLiveTargetStatus(d), { ready: true, invalid: false, value: 742, error: '' });
+
+  // Probar 100 (inválido, sin truncar ni corregir silenciosamente)
+  let d100 = { ...d, targetDigits: '100' };
+  assert.equal(getLiveTargetStatus(d100).invalid, true);
+  assert.equal(getLiveTargetStatus(d100).ready, false);
+
+  // Probar 101, 999, 777 válidos
+  assert.equal(getLiveTargetStatus({ ...d, targetDigits: '101' }).ready, true);
+  assert.equal(getLiveTargetStatus({ ...d, targetDigits: '999' }).ready, true);
+  assert.equal(getLiveTargetStatus({ ...d, targetDigits: '777' }).ready, true);
+});
+
+await test('Editar fichas desde paso 2: conserva objetivo 74, cambia 25 por 50 sin mover las otras 5 y vuelve al paso 2', () => {
+  let d = createLiveNumbersDraft();
+  for (const v of [2, 2, 7, 10, 25, 100]) d = applyLiveTilePick(d, v).draft;
+  d = applyTargetDigit(applyTargetDigit(d, '7'), '4'); // objetivo parcial 74
+  assert.equal(d.targetDigits, '74');
+
+  // Volver a editar fichas -> conserva 74 y no avanza automáticamente solo por tener 6
+  d = goToEditLiveTiles(d);
+  assert.equal(d.step, 1);
+  assert.equal(d.targetDigits, '74');
+
+  // Tocar casilla 5 (índice 4, valor 25) -> 25 disponible provisionalmente y se cambia por 50
+  d = toggleLiveSlotEdit(d, 4);
+  assert.equal(d.editingSlot, 4);
+  assert.equal(getLiveDraftRemainingDeck(d)[25], 1);
+  const replaced = applyLiveTilePick(d, 50);
+  assert.equal(replaced.ok, true);
+  assert.equal(replaced.autoAdvanced, true);
+  d = replaced.draft;
+  assert.equal(d.step, 2);
+  assert.deepEqual(d.tiles, [2, 2, 7, 10, 50, 100]);
+  assert.equal(d.targetDigits, '74');
+
+  // Borrar el 4 y completar 723
+  d = applyTargetBackspace(d);
+  assert.equal(d.targetDigits, '7');
+  d = applyTargetDigit(applyTargetDigit(d, '2'), '3');
+  assert.equal(getLiveTargetStatus(d).value, 723);
+
+  // Vaciar fichas NO toca el objetivo y permite deshacer vaciado con 1 toque
+  d = goToEditLiveTiles(d);
+  d = applyLiveTilesClear(d);
+  assert.equal(getLiveDraftFilledCount(d), 0);
+  assert.equal(d.targetDigits, '723');
+  d = applyLiveTilesUndoClear(d);
+  assert.deepEqual(d.tiles, [2, 2, 7, 10, 50, 100]);
+  assert.equal(d.targetDigits, '723');
 });
 
 console.log(`\n=== Resumen motores JS ===`);
