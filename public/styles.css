@@ -4353,6 +4353,21 @@ kbd {
     padding: 0 9px;
     font-size: 0.76rem;
   }
+
+  .aitor-hero {
+    flex-direction: column;
+    text-align: center;
+    gap: 8px;
+  }
+
+  .aitor-bubble {
+    text-align: center;
+  }
+
+  .welcome-card {
+    padding: 14px 14px 14px;
+    gap: 10px;
+  }
 }
 
 /* ==========================================================================
