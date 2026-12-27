@@ -3887,10 +3887,6 @@ function bindEvents() {
     }
   });
 
-  // Prevent pinch-zoom displacement on iOS Safari / Standalone PWA
-  document.addEventListener('gesturestart', (e) => e.preventDefault());
-  document.addEventListener('gesturechange', (e) => e.preventDefault());
-
   for (const btn of dom.roundVowelBtns) {
     btn.addEventListener('click', () => {
       ensureAudio();
