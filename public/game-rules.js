@@ -149,6 +149,109 @@ export function isLettersResultMode({
 }
 
 /**
+ * Calcula el índice de inserción (0..centersX.length) sobre la secuencia virtual
+ * de centros de letras (sin la ficha arrastrada si ya procedía del borrador),
+ * con histéresis horizontal para evitar saltos en los límites.
+ */
+export function computeLettersInsertIndex(
+  centersX,
+  pointerX,
+  { prevIndex = -1, hysteresisPx = 4 } = {}
+) {
+  if (!Array.isArray(centersX) || centersX.length === 0) return 0;
+  const n = centersX.length;
+
+  let idx = 0;
+  for (let i = 0; i < n; i++) {
+    if (centersX[i] < pointerX) idx++;
+    else break;
+  }
+
+  if (prevIndex >= 0 && prevIndex <= n && idx !== prevIndex && hysteresisPx > 0) {
+    if (idx < prevIndex) {
+      const boundary = centersX[prevIndex - 1];
+      if (pointerX >= boundary - hysteresisPx) return prevIndex;
+    } else {
+      const boundary = centersX[prevIndex];
+      if (pointerX <= boundary + hysteresisPx) return prevIndex;
+    }
+  }
+
+  return idx;
+}
+
+/**
+ * Inserta una ficha libre del atril en una posición concreta del borrador (0..wordSlots.length).
+ * Conserva IDs exactos y el orden del atril.
+ */
+export function insertLetterTileIntoDraft(letterTiles, wordSlots, tileId, char, insertIndex) {
+  const tile = letterTiles.find((t) => t.id === tileId);
+  if (!tile || tile.used || wordSlots.length >= 10) {
+    return { ok: false, changed: false, letterTiles, wordSlots, appliedIndex: -1 };
+  }
+  const appliedIndex = Math.max(0, Math.min(insertIndex, wordSlots.length));
+  const nextTiles = letterTiles.map((t) => (t.id === tileId ? { ...t, used: true } : { ...t }));
+  const nextSlots = wordSlots.map((s) => ({ ...s }));
+  nextSlots.splice(appliedIndex, 0, { tileId, char });
+  return {
+    ok: true,
+    changed: true,
+    letterTiles: nextTiles,
+    wordSlots: nextSlots,
+    appliedIndex,
+  };
+}
+
+/**
+ * Mueve una letra del borrador a otra posición (índice sobre la secuencia virtual sin la ficha).
+ * Desplaza las letras intermedias (no intercambia) y conserva tileId y char (tildes/diéresis/Ñ).
+ */
+export function moveLetterSlotInDraft(wordSlots, fromIndex, targetVirtualIndex) {
+  if (
+    !Array.isArray(wordSlots) ||
+    fromIndex < 0 ||
+    fromIndex >= wordSlots.length
+  ) {
+    return { ok: false, changed: false, wordSlots, appliedIndex: -1 };
+  }
+  const maxVirtual = wordSlots.length - 1;
+  const appliedIndex = Math.max(0, Math.min(targetVirtualIndex, maxVirtual));
+  if (appliedIndex === fromIndex) {
+    return { ok: true, changed: false, wordSlots, appliedIndex };
+  }
+  const nextSlots = wordSlots.map((s) => ({ ...s }));
+  const [moved] = nextSlots.splice(fromIndex, 1);
+  nextSlots.splice(appliedIndex, 0, moved);
+  return {
+    ok: true,
+    changed: true,
+    wordSlots: nextSlots,
+    appliedIndex,
+  };
+}
+
+/**
+ * Devuelve una letra del borrador a su casilla exacta del atril por tileId.
+ */
+export function returnLetterSlotToRack(letterTiles, wordSlots, slotIndex) {
+  if (!Array.isArray(wordSlots) || slotIndex < 0 || slotIndex >= wordSlots.length) {
+    return { ok: false, changed: false, letterTiles, wordSlots, removed: null };
+  }
+  const nextSlots = wordSlots.map((s) => ({ ...s }));
+  const [removed] = nextSlots.splice(slotIndex, 1);
+  const nextTiles = letterTiles.map((t) =>
+    t.id === removed.tileId ? { ...t, used: false } : { ...t }
+  );
+  return {
+    ok: true,
+    changed: true,
+    letterTiles: nextTiles,
+    wordSlots: nextSlots,
+    removed,
+  };
+}
+
+/**
  * Calcula cuántas copias quedan disponibles de cada valor oficial dado un array
  * de 6 entradas crudas (strings o números), opcionalmente excluyendo un índice.
  */

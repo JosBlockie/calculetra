@@ -23,6 +23,7 @@ import {
   applyTargetBackspace,
   applyTargetDigit,
   clearLettersDraftState,
+  computeLettersInsertIndex,
   computeNumbersOp,
   createLiveNumbersDraft,
   createRoundClock,
@@ -32,11 +33,14 @@ import {
   getLiveTargetStatus,
   getRemainingDeckCounts,
   goToEditLiveTiles,
+  insertLetterTileIntoDraft,
   isCapicuaNumber,
   isInteractiveKeyTarget,
   isLettersResultMode,
   isLiveRoundClosed,
+  moveLetterSlotInDraft,
   removeStepWithCascade,
+  returnLetterSlotToRack,
   shouldGlobalPauseResumeKey,
   toggleLiveSlotEdit,
   undoLettersDraftState,
@@ -567,6 +571,107 @@ await test('isLettersResultMode distingue final real de pausa, reparto, validaci
   assert.equal(isLettersResultMode({ discipline: 'letters', phase: 'playing', timerEnabled: true, timeLeft: 15, lettersRevealed: false, lettersChecking: false }), false);
   // Nunca en Cifras
   assert.equal(isLettersResultMode({ discipline: 'numbers', phase: 'playing', timerEnabled: true, timeLeft: 0, lettersRevealed: true, lettersChecking: false }), false);
+});
+
+console.log('\n=== 10. Arrastrar letras en borrador (atril C A S A O O U N E R) ===');
+
+await test('CSA + segunda A entre C y S -> CASA conservando IDs y orden del atril', () => {
+  const rack = [...'CASAO OUNER'.replace(/\s/g, '')].map((ch, idx) => ({ id: idx + 1, char: ch, used: false }));
+  // rack IDs: 1:C, 2:A, 3:S, 4:A, 5:O, 6:O, 7:U, 8:N, 9:E, 10:R
+  let tiles = rack;
+  let slots = [];
+  // Formar CSA usando C(1), S(3), A(2)
+  ({ letterTiles: tiles, wordSlots: slots } = insertLetterTileIntoDraft(tiles, slots, 1, 'C', 0));
+  ({ letterTiles: tiles, wordSlots: slots } = insertLetterTileIntoDraft(tiles, slots, 3, 'S', 1));
+  ({ letterTiles: tiles, wordSlots: slots } = insertLetterTileIntoDraft(tiles, slots, 2, 'A', 2));
+  assert.equal(slots.map((s) => s.char).join(''), 'CSA');
+
+  // Insertar segunda A(4) entre C y S (índice 1)
+  const ins = insertLetterTileIntoDraft(tiles, slots, 4, 'A', 1);
+  assert.equal(ins.ok, true);
+  assert.equal(ins.wordSlots.map((s) => s.char).join(''), 'CASA');
+  assert.deepEqual(ins.wordSlots.map((s) => s.tileId), [1, 4, 3, 2]);
+  assert.deepEqual(ins.letterTiles.map((t) => t.id), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+});
+
+await test('ACSA mover C al inicio -> CASA; CASA mover C al final -> ASAC y volver al inicio -> CASA', () => {
+  const acsa = [
+    { tileId: 2, char: 'A' },
+    { tileId: 1, char: 'C' },
+    { tileId: 3, char: 'S' },
+    { tileId: 4, char: 'A' },
+  ];
+  const r1 = moveLetterSlotInDraft(acsa, 1, 0);
+  assert.equal(r1.changed, true);
+  assert.equal(r1.wordSlots.map((s) => s.char).join(''), 'CASA');
+
+  // Mover C (índice 0) al final (índice virtual 3) -> ASAC
+  const r2 = moveLetterSlotInDraft(r1.wordSlots, 0, 3);
+  assert.equal(r2.changed, true);
+  assert.equal(r2.wordSlots.map((s) => s.char).join(''), 'ASAC');
+
+  // Devolver C (índice 3) al principio (índice virtual 0) -> CASA
+  const r3 = moveLetterSlotInDraft(r2.wordSlots, 3, 0);
+  assert.equal(r3.changed, true);
+  assert.equal(r3.wordSlots.map((s) => s.char).join(''), 'CASA');
+
+  // Mismo índice -> sin efectos secundarios
+  const rSame = moveLetterSlotInDraft(r3.wordSlots, 2, 2);
+  assert.equal(rSame.changed, false);
+});
+
+await test('CASA bajar primera A libera solo esa A por ID; dos O con una tilde conserva acento e identidad', () => {
+  let tiles = [...'CASAO OUNER'.replace(/\s/g, '')].map((ch, idx) => ({ id: idx + 1, char: ch, used: false }));
+  tiles[0].used = true; // C(1)
+  tiles[1].used = true; // A(2)
+  tiles[2].used = true; // S(3)
+  tiles[3].used = true; // A(4)
+  const casa = [
+    { tileId: 1, char: 'C' },
+    { tileId: 2, char: 'A' },
+    { tileId: 3, char: 'S' },
+    { tileId: 4, char: 'A' },
+  ];
+  const ret = returnLetterSlotToRack(tiles, casa, 1);
+  assert.equal(ret.wordSlots.map((s) => s.char).join(''), 'CSA');
+  assert.equal(ret.letterTiles.find((t) => t.id === 2).used, false);
+  assert.equal(ret.letterTiles.find((t) => t.id === 4).used, true);
+
+  // Dos O (id 5 = Ó, id 6 = O): reordenar y devolver id 6 conserva id 5 con tilde Ó
+  let tilesO = [...'CASAO OUNER'.replace(/\s/g, '')].map((ch, idx) => ({ id: idx + 1, char: ch, used: false }));
+  tilesO[4].used = true;
+  tilesO[5].used = true;
+  const twoO = [
+    { tileId: 5, char: 'Ó' },
+    { tileId: 6, char: 'O' },
+  ];
+  const movedO = moveLetterSlotInDraft(twoO, 0, 1);
+  assert.deepEqual(movedO.wordSlots, [
+    { tileId: 6, char: 'O' },
+    { tileId: 5, char: 'Ó' },
+  ]);
+  const retO = returnLetterSlotToRack(tilesO, movedO.wordSlots, 0);
+  assert.deepEqual(retO.wordSlots, [{ tileId: 5, char: 'Ó' }]);
+  assert.equal(retO.letterTiles.find((t) => t.id === 6).used, false);
+  assert.equal(retO.letterTiles.find((t) => t.id === 5).used, true);
+});
+
+await test('Diez letras mover de extremo a extremo e histéresis de computeLettersInsertIndex', () => {
+  const ten = [...'CASAO OUNER'.replace(/\s/g, '')].map((ch, idx) => ({ tileId: idx + 1, char: ch }));
+  const r = moveLetterSlotInDraft(ten, 0, 9);
+  assert.equal(r.wordSlots.length, 10);
+  assert.equal(new Set(r.wordSlots.map((s) => s.tileId)).size, 10);
+  assert.equal(r.wordSlots[9].tileId, 1);
+
+  // Índice con histéresis de 4 px
+  const centers = [100, 140, 180];
+  assert.equal(computeLettersInsertIndex([], 50), 0);
+  assert.equal(computeLettersInsertIndex(centers, 90), 0);
+  assert.equal(computeLettersInsertIndex(centers, 120), 1);
+  assert.equal(computeLettersInsertIndex(centers, 200), 3);
+  // Histéresis evita salto si apenas cruza 2 px sobre 100
+  assert.equal(computeLettersInsertIndex(centers, 102, { prevIndex: 0, hysteresisPx: 4 }), 0);
+  assert.equal(computeLettersInsertIndex(centers, 105, { prevIndex: 0, hysteresisPx: 4 }), 1);
 });
 
 console.log(`\n=== Resumen motores JS ===`);

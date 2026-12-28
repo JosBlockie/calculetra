@@ -502,6 +502,7 @@
 
         <div class="word-bar" id="word-bar">
           <div id="word-slots" class="word-slots" aria-live="polite" aria-label="Palabra en construcción"></div>
+          <div id="word-drop-caret" class="word-drop-caret" aria-hidden="true" hidden></div>
         </div>
 
         <div id="letter-tiles" class="letters-grid" role="group" aria-label="Diez letras"></div>
@@ -623,6 +624,12 @@
 
   <!-- Toast flotante -->
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- Capa independiente para la copia flotante al arrastrar letras (sin IDs duplicados) -->
+  <div id="letter-drag-ghost" class="letter-drag-ghost" aria-hidden="true" hidden></div>
+
+  <!-- Anuncios accesibles de resultado confirmado al arrastrar letras -->
+  <div id="letters-sr-announce" class="sr-only" role="status" aria-live="polite"></div>
 
   <!-- Modal: Ajustes -->
   <dialog id="settings-dialog" class="modal" closedby="any" aria-labelledby="settings-title">
@@ -799,6 +806,7 @@
           <h3>Reglas de las letras</h3>
           <ul>
             <li>Forma la palabra más larga posible en <strong>30 segundos</strong> usando las <strong>10 letras</strong> disponibles (en el programa puntúan desde 5 letras).</li>
+            <li>Arrastra una ficha para insertarla, mueve las letras de tu palabra para ordenarlas o bájalas al atril para quitarlas.</li>
             <li>Se admiten plurales, femeninos y verbos conjugados. <strong>Las tildes cuentan</strong>: usa el botón <code>´</code> o mantén pulsada una vocal ya escrita arriba para poner o quitar la tilde (en la <code>U</code> cicla <code>U → Ú → Ü</code>). Toca cualquier letra puesta arriba para quitarla.</li>
             <li>Diccionario libre RLA-ES v2.9 ampliado con novedades RAE 2023–2025, con enlace directo a <code>dle.rae.es</code> en cada palabra.</li>
           </ul>
