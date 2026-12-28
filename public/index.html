@@ -394,7 +394,7 @@
     <!-- Escena C: Bocadillo de veredicto de David (Cifras) o Helena (Letras) al finalizar la ronda -->
     <section id="verdict-wrapper" class="collapsible verdict-collapsible" aria-label="Veredicto del experto" aria-live="polite">
       <div class="collapsible-inner">
-        <div id="verdict-card" class="verdict-card">
+        <div id="verdict-card" class="verdict-card" tabindex="-1">
             <span id="verdict-avatar" class="presenter-avatar is-david is-md" aria-hidden="true">
             <img id="verdict-avatar-img" src="/img/D.png?v=1.5.1" alt="" width="104" height="104">
           </span>
@@ -526,14 +526,13 @@
         <div id="word-feedback" class="word-feedback letters-hint-line" role="status" aria-live="polite"></div>
       </section>
 
-      <!-- Palabras válidas encontradas en la ronda de Letras -->
-      <section id="words-history-wrapper" class="collapsible history-collapsible" aria-label="Palabras encontradas">
-        <div class="collapsible-inner">
-          <div class="card history-card">
-            <ul id="words-history-list" class="words-history-list"></ul>
-          </div>
-        </div>
-      </section>
+      <!-- Estado asíncrono de validación fuera del panel oculto (carga / comprobación) -->
+      <div id="letters-checking-status" class="letters-checking-status" role="status" aria-live="polite" hidden>
+        Comprobando palabra…
+      </div>
+
+      <!-- Atril compacto de solo lectura en el resumen final de Letras (sin duplicar IDs ni interactividad) -->
+      <div id="letters-result-rack" class="letters-result-rack" role="img" aria-label="" hidden></div>
 
       <!-- Historial de pasos (oculto hasta que haya al menos 1 paso) -->
       <section id="history-wrapper" class="collapsible history-collapsible" aria-label="Historial de operaciones">
@@ -563,6 +562,15 @@
           Nueva
         </button>
       </div>
+
+      <!-- Palabras válidas encontradas en la ronda de Letras (siempre tras las acciones para no interponerse) -->
+      <section id="words-history-wrapper" class="collapsible history-collapsible" aria-label="Palabras encontradas">
+        <div class="collapsible-inner">
+          <div class="card history-card">
+            <ul id="words-history-list" class="words-history-list"></ul>
+          </div>
+        </div>
+      </section>
       </div>
     </div>
       </div>

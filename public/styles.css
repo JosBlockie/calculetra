@@ -1890,6 +1890,87 @@ select:focus-visible {
   display: none !important;
 }
 
+/* Resumen compacto al terminar Letras (0 px de panel de edición sobrante) */
+.game-stage.is-letters-result > .game-stage-inner {
+  gap: 14px;
+}
+
+.game-stage.is-letters-result .verdict-collapsible.is-open {
+  margin-bottom: 0;
+}
+
+.game-stage.is-letters-result .play-area {
+  gap: 12px;
+}
+
+.game-stage.is-letters-result .numbers-board-stage {
+  display: none;
+}
+
+.letters-checking-status {
+  text-align: center;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--accent);
+  padding: 6px 0;
+}
+
+.letters-checking-status[hidden] {
+  display: none !important;
+}
+
+/* Atril de solo lectura en el resultado de Letras: 10 fichas violeta en 1 fila, sin caja ni hover */
+.letters-result-rack {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: clamp(3px, 0.85vw, 6px);
+  width: 100%;
+  user-select: none;
+  pointer-events: none;
+}
+
+.letters-result-rack[hidden] {
+  display: none !important;
+}
+
+.letters-result-tile {
+  display: inline-grid;
+  place-items: center;
+  height: 56px;
+  min-width: 0;
+  border-radius: 11px;
+  font-family: var(--font-mono);
+  font-size: clamp(1.15rem, 5vw, 1.75rem);
+  font-weight: 700;
+  line-height: 1;
+  background: #c4a4ff;
+  border: 1.5px solid #b18aff;
+  color: #231137;
+  cursor: default;
+}
+
+[data-theme="dark"] .letters-result-tile {
+  background: #bd9aff;
+  border-color: #cfb5ff;
+  color: #231137;
+}
+
+@media (max-width: 420px) {
+  .letters-result-tile {
+    height: 50px;
+    border-radius: 8px;
+  }
+}
+
+.verdict-card:focus {
+  outline: none;
+}
+
+.verdict-card:focus-visible {
+  outline: 2.5px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .letters-draft-head {
   display: flex;
   align-items: center;

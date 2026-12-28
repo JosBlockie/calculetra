@@ -20,6 +20,7 @@ import {
   goToEditLiveTiles,
   isCapicuaNumber,
   isInteractiveKeyTarget,
+  isLettersResultMode,
   isLiveRoundClosed,
   removeStepWithCascade,
   shouldGlobalPauseResumeKey,
@@ -153,6 +154,9 @@ const state = {
   lockedWord: '', // palabra registrada pendiente de veredicto en modo programa real
   rejectedWord: null, // { word, reason } cuando la palabra registrada es rechazada
   lettersRevealed: false,
+  lettersChecking: false,
+  lettersResultGuardUntil: 0,
+  wasLettersResultMode: false,
   accentArmed: false,
   hasActiveLiveLetters: false,
   // Timer & UI state
@@ -255,6 +259,8 @@ const dom = {
 
   numbersBoard: document.getElementById('numbers-board'),
   lettersBoard: document.getElementById('letters-board'),
+  lettersCheckingStatus: document.getElementById('letters-checking-status'),
+  lettersResultRack: document.getElementById('letters-result-rack'),
   lettersDraftCount: document.getElementById('letters-draft-count'),
   lettersClearIcon: document.getElementById('letters-clear-icon'),
   lettersClearLabel: document.getElementById('letters-clear-label'),
@@ -1308,6 +1314,9 @@ function loadLettersBoard(letters, { phase = 'playing', startTimer = true } = {}
   state.lockedWord = '';
   state.rejectedWord = null;
   state.lettersRevealed = false;
+  state.lettersChecking = false;
+  state.lettersResultGuardUntil = 0;
+  state.wasLettersResultMode = false;
   state.accentArmed = false;
   state.exactReached = false;
 
@@ -1451,6 +1460,34 @@ function clearCurrentWord({ fromEscape = false } = {}) {
   syncLettersUI();
 }
 
+function renderLettersResultRack() {
+  if (!dom.lettersResultRack) return;
+  dom.lettersResultRack.innerHTML = '';
+  const chars = state.letterTiles.map((t) => t.char);
+  dom.lettersResultRack.setAttribute(
+    'aria-label',
+    chars.length > 0 ? `Letras de la ronda: ${chars.join(', ')}` : ''
+  );
+  for (const ch of chars) {
+    const span = document.createElement('span');
+    span.className = 'letters-result-tile';
+    span.setAttribute('aria-hidden', 'true');
+    span.textContent = ch;
+    dom.lettersResultRack.appendChild(span);
+  }
+}
+
+function getLettersResultModeNow() {
+  return isLettersResultMode({
+    discipline: state.discipline,
+    phase: state.phase,
+    timerEnabled: state.timerEnabled,
+    timeLeft: state.timeLeft,
+    lettersRevealed: state.lettersRevealed,
+    lettersChecking: state.lettersChecking,
+  });
+}
+
 function resetLettersRound() {
   if (state.phase !== 'playing' || state.discipline !== 'letters') return;
   state.roundToken++;
@@ -1467,11 +1504,15 @@ function resetLettersRound() {
   state.lockedWord = '';
   state.rejectedWord = null;
   state.lettersRevealed = false;
+  state.lettersChecking = false;
+  state.lettersResultGuardUntil = 0;
+  state.wasLettersResultMode = false;
   renderWordSlots();
   renderFoundWords();
   if (state.timerEnabled) {
     resetTimer(true);
   }
+  syncPhaseUI();
   syncLettersUI();
 }
 
@@ -1585,7 +1626,7 @@ function getMaxPossibleLetterLength() {
   return getLettersTopSolutions(1).bestLength || 0;
 }
 
-function celebrateIfMaxLetters(canonical) {
+function celebrateIfMaxLetters(canonical, { isFinalResult = false } = {}) {
   const maxLen = getMaxPossibleLetterLength();
   if (maxLen > 0 && canonical.length >= maxLen) {
     showPresenterVerdict({
@@ -1594,7 +1635,7 @@ function celebrateIfMaxLetters(canonical) {
       title: '¡Palabra máxima, bravo!',
       body: `«${canonical.toUpperCase()}» tiene ${canonical.length} letras; no se podía formar ninguna más larga.`,
       raeWord: canonical,
-      showSolveBtn: true,
+      showSolveBtn: !isFinalResult,
       solveLabel: 'Ver otras máximas →',
     });
     playFanfare();
@@ -1608,10 +1649,14 @@ async function announceLettersMaxOnTimeUp() {
   if (state.discipline !== 'letters') return;
   const token = state.roundToken;
   if (!isDictionaryLoaded()) {
+    state.lettersChecking = true;
+    syncPhaseUI();
     try {
       await loadDictionary(`/words-es.txt?v=${APP_VERSION}`);
     } catch {
       if (token !== state.roundToken) return;
+      state.lettersChecking = false;
+      state.lettersRevealed = true;
       showPresenterVerdict({
         presenter: 'helena',
         variant: 'warn',
@@ -1620,13 +1665,21 @@ async function announceLettersMaxOnTimeUp() {
         retryLabel: 'Reintentar',
         onRetry: () => announceLettersMaxOnTimeUp(),
       });
+      syncPhaseUI();
+      syncLettersUI();
       return;
     }
   }
   if (token !== state.roundToken || state.discipline !== 'letters') return;
+  state.lettersChecking = false;
+  state.lettersRevealed = true;
   const top = getLettersTopSolutions(3);
   const maxLen = top.bestLength || 0;
-  if (maxLen <= 0) return;
+  if (maxLen <= 0) {
+    syncPhaseUI();
+    syncLettersUI();
+    return;
+  }
   const sampleBest = top.words[0] ? top.words[0].toUpperCase() : '';
 
   clearWordFeedback();
@@ -1644,8 +1697,7 @@ async function announceLettersMaxOnTimeUp() {
         title: `¡Máximo posible (${maxLen} letras)!`,
         body: `Con «${best.word.toUpperCase()}» alcanzaste el techo de esta tirada.`,
         raeWord: best.word,
-        showSolveBtn: true,
-        solveLabel: 'Ver todas →',
+        showSolveBtn: false,
       });
     } else {
       const ex = sampleBest ? ` (como «${sampleBest}»)` : '';
@@ -1655,8 +1707,7 @@ async function announceLettersMaxOnTimeUp() {
         title: `¡Buena palabra «${best.word.toUpperCase()}» (${best.length} letras)!`,
         body: `Te quedaste a ${diff} del máximo de ${maxLen} letras${ex}.`,
         raeWord: best.word,
-        showSolveBtn: true,
-        solveLabel: 'Ver las mejores →',
+        showSolveBtn: false,
       });
     }
   } else {
@@ -1666,10 +1717,11 @@ async function announceLettersMaxOnTimeUp() {
       variant: 'warn',
       title: '¡Tiempo! Sin palabra registrada',
       body: `En esta tirada se podía llegar hasta ${maxLen} letras${ex}.`,
-      showSolveBtn: true,
-      solveLabel: 'Ver soluciones →',
+      showSolveBtn: false,
     });
   }
+  syncPhaseUI();
+  syncLettersUI();
 }
 
 async function evaluateDeferredWord(wordToCheck) {
@@ -1678,15 +1730,17 @@ async function evaluateDeferredWord(wordToCheck) {
   const token = state.roundToken;
 
   if (!isDictionaryLoaded()) {
-    showWordFeedback('Cargando diccionario…', false, { persist: true });
+    state.lettersChecking = true;
+    syncPhaseUI();
     try {
       await loadDictionary(`/words-es.txt?v=${APP_VERSION}`);
     } catch {
       if (token !== state.roundToken) return;
       // Conservamos la palabra y permitimos reintentar sin penalizar al jugador
+      state.lettersChecking = false;
       state.lockedWord = rawWord;
       state.rejectedWord = null;
-      state.lettersRevealed = false;
+      state.lettersRevealed = true;
       clearWordFeedback();
       showPresenterVerdict({
         presenter: 'helena',
@@ -1696,6 +1750,7 @@ async function evaluateDeferredWord(wordToCheck) {
         retryLabel: 'Reintentar',
         onRetry: () => evaluateDeferredWord(rawWord),
       });
+      syncPhaseUI();
       syncLettersUI();
       return;
     }
@@ -1703,6 +1758,7 @@ async function evaluateDeferredWord(wordToCheck) {
 
   if (token !== state.roundToken || state.discipline !== 'letters') return;
 
+  state.lettersChecking = false;
   state.lettersRevealed = true;
   stopTimer();
   clearWordFeedback();
@@ -1723,8 +1779,7 @@ async function evaluateDeferredWord(wordToCheck) {
         title: '¡Ay, se escapó por la tilde!',
         body: `Se escribe «${suggestionUp}».${maxHint}`,
         raeWord: check.suggestion,
-        showSolveBtn: true,
-        solveLabel: 'Ver soluciones →',
+        showSolveBtn: false,
       });
     } else {
       const ex = sampleBest ? ` (como «${sampleBest}»)` : '';
@@ -1737,10 +1792,10 @@ async function evaluateDeferredWord(wordToCheck) {
             ? `«${rawWord.toUpperCase()}» no figura en nuestro diccionario. En esta tirada había palabras de hasta ${maxLen} letras${ex}.`
             : `«${rawWord.toUpperCase()}» no figura en nuestro diccionario.`,
         raeWord: rawWord,
-        showSolveBtn: true,
-        solveLabel: 'Ver palabras válidas →',
+        showSolveBtn: false,
       });
     }
+    syncPhaseUI();
     syncLettersUI();
     return;
   }
@@ -1750,7 +1805,7 @@ async function evaluateDeferredWord(wordToCheck) {
   state.foundWords = [{ word: canonical, length: canonical.length }];
   renderFoundWords();
 
-  const isMax = celebrateIfMaxLetters(canonical);
+  const isMax = celebrateIfMaxLetters(canonical, { isFinalResult: true });
   if (!isMax) {
     playExactChime();
     const diff = maxLen > 0 ? maxLen - canonical.length : 0;
@@ -1767,10 +1822,10 @@ async function evaluateDeferredWord(wordToCheck) {
       title: `¡«${canonical.toUpperCase()}» es válida (${canonical.length} letras)!`,
       body,
       raeWord: canonical,
-      showSolveBtn: true,
-      solveLabel: 'Ver las mejores →',
+      showSolveBtn: false,
     });
   }
+  syncPhaseUI();
   syncLettersUI();
 }
 
@@ -2131,6 +2186,7 @@ function syncPhaseUI() {
   const isPaused = state.phase === 'paused';
   const isLiveSetup = state.phase === 'live-setup';
   const numbersFinished = isNumbersRoundFinished();
+  const lettersResultMode = getLettersResultModeNow();
 
   document.documentElement.dataset.scene = isWelcome ? 'home' : 'game';
   syncModeToggleUI();
@@ -2142,9 +2198,24 @@ function syncPhaseUI() {
   // Cabecera de tiempo unificada para Cifras y Letras (sin reloj duplicado)
   dom.numbersHero.hidden = false;
   dom.numbersTargetStage.hidden = isLetters;
-  dom.lettersStatusLine.hidden = !isLetters;
+  dom.lettersStatusLine.hidden = !isLetters || lettersResultMode;
   dom.numbersBoard.hidden = isLetters;
-  dom.lettersBoard.hidden = !isLetters;
+  dom.lettersBoard.hidden = !isLetters || lettersResultMode;
+  dom.lettersCheckingStatus.hidden = !(isLetters && state.lettersChecking);
+  dom.lettersResultRack.hidden = !lettersResultMode;
+  dom.gameStage.classList.toggle('is-letters-result', lettersResultMode);
+
+  if (lettersResultMode) {
+    renderLettersResultRack();
+    if (!state.wasLettersResultMode) {
+      // Evita que un dedo levantándose de una ficha a 0s dispare Nueva o Reiniciar
+      state.lettersResultGuardUntil = performance.now() + 360;
+      if (dom.lettersBoard.contains(document.activeElement)) {
+        dom.verdictCard?.focus({ preventScroll: true });
+      }
+    }
+  }
+  state.wasLettersResultMode = lettersResultMode;
   if (isLetters) {
     dom.wordsHistoryWrapper.classList.toggle(
       'is-open',
@@ -2215,7 +2286,7 @@ function syncPhaseUI() {
     dom.btnPrimaryRound.textContent = 'Editar';
     dom.btnPrimaryRound.title = isLetters ? 'Editar letras del programa' : 'Editar cifras del programa';
   } else {
-    dom.btnPrimaryRound.textContent = roundOverSolo ? 'Nueva ronda' : 'Nueva';
+    dom.btnPrimaryRound.textContent = isLetters ? 'Nueva' : (roundOverSolo ? 'Nueva ronda' : 'Nueva');
     dom.btnPrimaryRound.title = isLetters ? 'Nuevas letras (N)' : 'Nueva cifra (N)';
   }
 
@@ -2679,10 +2750,11 @@ function updateTimerVisual() {
   const isLetters = state.discipline === 'letters';
   const ratio = state.timerEnabled ? Math.max(0, state.timeLeft / totalSec) : 1;
 
+  const lettersResultMode = getLettersResultModeNow();
   dom.numbersTimerFill.style.transform = `scaleX(${ratio})`;
   dom.numbersTimerFill.classList.remove('is-warning', 'is-urgent', 'is-exact', 'is-paused');
   dom.numbersTimerTrack.hidden = !state.timerEnabled;
-  dom.btnNumbersPause.hidden = !state.timerEnabled;
+  dom.btnNumbersPause.hidden = !state.timerEnabled || lettersResultMode;
 
   const isFinished = isLetters
     ? state.phase === 'dealing' ||
@@ -2843,6 +2915,7 @@ function finalizeRoundOnTimeUp({ playAudio = true } = {}) {
 
   if (state.discipline === 'letters') {
     state.letterUndoDraft = null;
+    syncPhaseUI();
     syncLettersUI();
     if (!state.liveValidateWords && !state.lettersRevealed) {
       const currentRaw = state.wordSlots.map((s) => s.char).join('');
@@ -2906,6 +2979,7 @@ function syncClockAndSchedule({ allowTickAudio = true } = {}) {
   updateTimerVisual();
   if (state.discipline === 'letters') {
     state.letterUndoDraft = null;
+    syncPhaseUI();
     syncLettersUI();
   } else {
     syncUI();
@@ -3033,6 +3107,9 @@ function restoreSession(snap) {
   state.foundWords = (snap.foundWords || []).map((w) => ({ ...w }));
   state.lockedWord = snap.lockedWord || '';
   state.lettersRevealed = Boolean(snap.lettersRevealed);
+  state.lettersChecking = false;
+  state.wasLettersResultMode = false;
+  state.lettersResultGuardUntil = 0;
   state.accentArmed = false;
   state.roundToken++;
   state.timeLeft = snap.timeLeft;
@@ -4129,8 +4206,12 @@ function bindEvents() {
   });
 
   dom.btnSolve.addEventListener('click', openSolverModal);
-  dom.btnRoundReset.addEventListener('click', resetCurrentRound);
+  dom.btnRoundReset.addEventListener('click', () => {
+    if (performance.now() < state.lettersResultGuardUntil) return;
+    resetCurrentRound();
+  });
   dom.btnPrimaryRound.addEventListener('click', () => {
+    if (performance.now() < state.lettersResultGuardUntil) return;
     scrollToTopSmooth();
     if (state.mode === 'live') {
       openLiveSetup(true, { fromActiveEdit: state.discipline === 'numbers' });

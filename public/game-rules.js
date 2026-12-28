@@ -129,6 +129,26 @@ export function undoLettersDraftState(letterTiles, undoDraft) {
 }
 
 /**
+ * Centraliza cuándo Letras está en modo resumen final (sustituye #letters-board
+ * por veredicto de Helena + 10 letras de solo lectura + Solución · Reiniciar · Nueva/Editar).
+ * Distingue final real, validación pendiente, pausa, reparto y celebraciones en ronda abierta.
+ */
+export function isLettersResultMode({
+  discipline = 'numbers',
+  phase = 'welcome',
+  timerEnabled = true,
+  timeLeft = 0,
+  lettersRevealed = false,
+  lettersChecking = false,
+} = {}) {
+  if (discipline !== 'letters') return false;
+  if (phase !== 'playing') return false;
+  if (lettersChecking) return false;
+  if (lettersRevealed) return true;
+  return Boolean(timerEnabled && timeLeft === 0);
+}
+
+/**
  * Calcula cuántas copias quedan disponibles de cada valor oficial dado un array
  * de 6 entradas crudas (strings o números), opcionalmente excluyendo un índice.
  */

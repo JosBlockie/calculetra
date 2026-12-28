@@ -34,6 +34,7 @@ import {
   goToEditLiveTiles,
   isCapicuaNumber,
   isInteractiveKeyTarget,
+  isLettersResultMode,
   isLiveRoundClosed,
   removeStepWithCascade,
   shouldGlobalPauseResumeKey,
@@ -551,6 +552,21 @@ await test('Vaciar y Deshacer recupera orden, tildes y IDs exactos de las dos O 
   assert.equal(restored.letterTiles.find((t) => t.id === 7).used, true);
   assert.equal(restored.letterTiles.find((t) => t.id === 1).used, true);
   assert.equal(restored.letterTiles.find((t) => t.id === 2).used, false);
+});
+
+await test('isLettersResultMode distingue final real de pausa, reparto, validación pendiente y ronda abierta', () => {
+  // Final real por 0s
+  assert.equal(isLettersResultMode({ discipline: 'letters', phase: 'playing', timerEnabled: true, timeLeft: 0, lettersRevealed: false, lettersChecking: false }), true);
+  // Final real en modo Sin tiempo tras revelar
+  assert.equal(isLettersResultMode({ discipline: 'letters', phase: 'playing', timerEnabled: false, timeLeft: 30, lettersRevealed: true, lettersChecking: false }), true);
+  // Nunca durante validación asíncrona pendiente
+  assert.equal(isLettersResultMode({ discipline: 'letters', phase: 'playing', timerEnabled: true, timeLeft: 0, lettersRevealed: false, lettersChecking: true }), false);
+  // Nunca en pausa, reparto ni ronda abierta
+  assert.equal(isLettersResultMode({ discipline: 'letters', phase: 'paused', timerEnabled: true, timeLeft: 12, lettersRevealed: false, lettersChecking: false }), false);
+  assert.equal(isLettersResultMode({ discipline: 'letters', phase: 'dealing', timerEnabled: true, timeLeft: 30, lettersRevealed: false, lettersChecking: false }), false);
+  assert.equal(isLettersResultMode({ discipline: 'letters', phase: 'playing', timerEnabled: true, timeLeft: 15, lettersRevealed: false, lettersChecking: false }), false);
+  // Nunca en Cifras
+  assert.equal(isLettersResultMode({ discipline: 'numbers', phase: 'playing', timerEnabled: true, timeLeft: 0, lettersRevealed: true, lettersChecking: false }), false);
 });
 
 console.log(`\n=== Resumen motores JS ===`);
