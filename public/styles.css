@@ -2266,6 +2266,12 @@ select:focus-visible {
   box-shadow: 0 0 0 2.5px rgba(var(--accent-rgb), 0.42);
 }
 
+.letter-tile.is-pressing,
+.word-char-btn.is-pressing {
+  transform: scale(0.95);
+  filter: brightness(1.06);
+}
+
 /* Copia visual flotante al arrastrar (capa independiente sin recortes) */
 .letter-drag-ghost {
   position: fixed;
@@ -2284,7 +2290,7 @@ select:focus-visible {
   background: #c4a4ff;
   border: 2px solid #9160ef;
   color: #231137;
-  box-shadow: 0 14px 28px -8px rgba(0, 0, 0, 0.48);
+  box-shadow: 0 18px 34px -8px rgba(0, 0, 0, 0.52), 0 0 0 3px rgba(177, 138, 255, 0.35);
 }
 
 [data-theme="dark"] .letter-drag-ghost {

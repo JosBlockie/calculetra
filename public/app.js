@@ -117,7 +117,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.5.26';
+const APP_VERSION = '1.5.27';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -1363,17 +1363,18 @@ function cleanupLetterDragVisuals(g) {
     dom.letterDragGhost.hidden = true;
     dom.letterDragGhost.textContent = '';
     dom.letterDragGhost.style.transform = '';
+    dom.letterDragGhost.classList.remove('is-floating');
   }
   if (dom.wordDropCaret) {
     dom.wordDropCaret.hidden = true;
     dom.wordDropCaret.style.transform = '';
   }
   dom.wordBar?.classList.remove('is-drop-active');
-  dom.letterTiles?.querySelectorAll('.is-drag-source, .is-return-target').forEach((el) => {
-    el.classList.remove('is-drag-source', 'is-return-target');
+  dom.letterTiles?.querySelectorAll('.is-drag-source, .is-return-target, .is-pressing').forEach((el) => {
+    el.classList.remove('is-drag-source', 'is-return-target', 'is-pressing');
   });
   dom.wordSlots?.querySelectorAll('.word-char-btn').forEach((el) => {
-    el.classList.remove('is-drag-source');
+    el.classList.remove('is-drag-source', 'is-pressing');
     el.style.transform = '';
   });
   if (g?.captured && dom.lettersBoard) {
@@ -1392,11 +1393,13 @@ function cancelLetterGesture({ suppressClick = true, fromTimeUp = false } = {}) 
   const g = letterGesture.active;
   if (!g) return;
   clearTimeout(g.holdTimer);
+  clearTimeout(g.liftTimer);
   if (g.rafId) cancelAnimationFrame(g.rafId);
   g.holdTimer = null;
+  g.liftTimer = null;
   g.rafId = 0;
 
-  const wasDraggingOrLong = g.mode === 'dragging' || g.mode === 'longpress';
+  const wasDraggingOrLong = g.mode === 'dragging' || g.mode === 'lifted' || g.mode === 'longpress';
   const pid = g.pointerId;
   cleanupLetterDragVisuals(g);
   letterGesture.active = null;
@@ -1481,15 +1484,15 @@ function computeDropTarget(g) {
 
 function updateDragVisual(g) {
   g.rafId = 0;
-  if (!letterGesture.active || letterGesture.active !== g || g.mode !== 'dragging') return;
+  if (!letterGesture.active || letterGesture.active !== g || (g.mode !== 'dragging' && g.mode !== 'lifted')) return;
 
   const isTouch = g.pointerType === 'touch';
-  const ghostLift = isTouch ? 36 : 0;
+  const ghostLift = isTouch ? 40 : 0;
   const gx = g.lastX - g.ghostW / 2;
   const gy = g.lastY - g.ghostH / 2 - ghostLift;
 
   if (dom.letterDragGhost) {
-    dom.letterDragGhost.style.transform = `translate3d(${gx.toFixed(1)}px, ${gy.toFixed(1)}px, 0) scale(1.08)`;
+    dom.letterDragGhost.style.transform = `translate3d(${gx.toFixed(1)}px, ${gy.toFixed(1)}px, 0) scale(1.12)`;
   }
 
   const target = computeDropTarget(g);
@@ -1550,6 +1553,44 @@ function updateDragVisual(g) {
   }
 }
 
+function engageLetterLift(g, nextMode = 'dragging') {
+  if (!g.geom) {
+    g.geom = captureDragGeometry(g);
+  }
+  g.sourceEl?.classList.remove('is-pressing');
+  g.mode = nextMode;
+
+  // Captura en el contenedor estable solo para ratón/lápiz (en iOS Safari touch,
+  // setPointerCapture en pointermove sobre un ancestro puede disparar pointercancel/lostpointercapture;
+  // los listeners globales en window + touchmove non-passive garantizan el seguimiento táctil)
+  if (g.pointerType !== 'touch' && !g.captured && dom.lettersBoard) {
+    try {
+      dom.lettersBoard.setPointerCapture(g.pointerId);
+      g.captured = true;
+    } catch {
+      // ignore
+    }
+  }
+
+  if (dom.letterDragGhost) {
+    dom.letterDragGhost.textContent = g.char;
+    dom.letterDragGhost.style.width = `${g.ghostW}px`;
+    dom.letterDragGhost.style.height = `${g.ghostH}px`;
+    dom.letterDragGhost.style.fontSize = `${Math.round(g.ghostH * 0.48)}px`;
+    dom.letterDragGhost.hidden = false;
+    dom.letterDragGhost.classList.add('is-floating');
+  }
+
+  if (g.origin === 'rack') {
+    const tileEl = dom.letterTiles?.querySelector(`.letter-tile[data-letter-id="${g.tileId}"]`);
+    if (tileEl) tileEl.classList.add('is-drag-source');
+  } else if (g.origin === 'draft' && g.geom.slotBtns[g.slotIndex]) {
+    g.geom.slotBtns[g.slotIndex].classList.add('is-drag-source');
+  }
+
+  updateDragVisual(g);
+}
+
 function startLetterPointerGesture(e, { origin, tileId, slotIndex = -1, char, sourceEl }) {
   if (e.pointerType === 'mouse' && e.button !== 0) return;
 
@@ -1579,6 +1620,8 @@ function startLetterPointerGesture(e, { origin, tileId, slotIndex = -1, char, so
   letterGesture.suppressClick = { active: false, fromTimeUp: false, pointerId: null };
 
   const rect = sourceEl.getBoundingClientRect();
+  sourceEl.classList.add('is-pressing');
+
   const g = {
     pointerId: e.pointerId,
     pointerType: e.pointerType || 'mouse',
@@ -1594,25 +1637,44 @@ function startLetterPointerGesture(e, { origin, tileId, slotIndex = -1, char, so
     roundToken: state.roundToken,
     draftRev: state.lettersDraftRev,
     mode: 'pending',
+    liftTimer: null,
     holdTimer: null,
     rafId: 0,
     captured: false,
     geom: null,
     dropZone: 'none',
     insertIndex: -1,
-    ghostW: Math.max(34, Math.min(48, rect.width || 40)),
-    ghostH: Math.max(42, Math.min(58, rect.height || 48)),
+    ghostW: Math.max(38, Math.min(50, rect.width || 42)),
+    ghostH: Math.max(46, Math.min(60, rect.height || 52)),
   };
 
   letterGesture.active = g;
 
-  // Pulsación larga de 350 ms para vocales del borrador (integrada en el mismo intérprete)
+  // Al mantener pulsado 160 ms, la ficha despega suavemente sobre el dedo para indicar que se puede arrastrar
+  g.liftTimer = setTimeout(() => {
+    g.liftTimer = null;
+    if (
+      letterGesture.active !== g ||
+      g.mode !== 'pending' ||
+      g.roundToken !== state.roundToken ||
+      g.draftRev !== state.lettersDraftRev ||
+      state.discipline !== 'letters' ||
+      state.phase !== 'playing' ||
+      getLettersResultModeNow() ||
+      isClockExpiredNow()
+    ) {
+      return;
+    }
+    engageLetterLift(g, 'lifted');
+  }, 160);
+
+  // Pulsación larga de 350 ms para vocales del borrador (si sigue quieta, acentúa una vez y baja)
   if (origin === 'draft' && isAccentableVowel(char)) {
     g.holdTimer = setTimeout(() => {
       g.holdTimer = null;
       if (
         letterGesture.active !== g ||
-        g.mode !== 'pending' ||
+        (g.mode !== 'pending' && g.mode !== 'lifted') ||
         g.roundToken !== state.roundToken ||
         g.draftRev !== state.lettersDraftRev ||
         state.discipline !== 'letters' ||
@@ -1625,6 +1687,7 @@ function startLetterPointerGesture(e, { origin, tileId, slotIndex = -1, char, so
       const curSlot = state.wordSlots[g.slotIndex];
       if (!curSlot || curSlot.tileId !== g.tileId) return;
 
+      cleanupLetterDragVisuals(g);
       g.mode = 'longpress';
       letterGesture.suppressClick = { active: true, fromTimeUp: false, pointerId: g.pointerId };
       toggleWordSlotAccent(g.slotIndex);
@@ -1640,46 +1703,17 @@ function handleGlobalLetterPointerMove(e) {
   g.lastX = e.clientX;
   g.lastY = e.clientY;
 
-  if (g.mode === 'pending') {
+  if (g.mode === 'pending' || g.mode === 'lifted') {
     const threshold = g.pointerType === 'touch' ? 8 : 4;
     const dist = Math.hypot(g.lastX - g.startX, g.lastY - g.startY);
     if (dist < threshold) return;
 
-    // Cruza el umbral: cancela temporizador de tilde y pasa a arrastre irreversible
+    // Cruza el umbral: cancela temporizadores de levitación/tilde y pasa a arrastre irreversible
+    clearTimeout(g.liftTimer);
     clearTimeout(g.holdTimer);
+    g.liftTimer = null;
     g.holdTimer = null;
-    g.mode = 'dragging';
-
-    // Captura en el contenedor estable solo para ratón/lápiz (en iOS Safari touch,
-    // setPointerCapture en pointermove sobre un ancestro puede disparar pointercancel/lostpointercapture;
-    // los listeners globales en window + touchmove non-passive garantizan el seguimiento táctil)
-    if (g.pointerType !== 'touch' && dom.lettersBoard) {
-      try {
-        dom.lettersBoard.setPointerCapture(g.pointerId);
-        g.captured = true;
-      } catch {
-        // ignore
-      }
-    }
-
-    g.geom = captureDragGeometry(g);
-
-    if (dom.letterDragGhost) {
-      dom.letterDragGhost.textContent = g.char;
-      dom.letterDragGhost.style.width = `${g.ghostW}px`;
-      dom.letterDragGhost.style.height = `${g.ghostH}px`;
-      dom.letterDragGhost.style.fontSize = `${Math.round(g.ghostH * 0.48)}px`;
-      dom.letterDragGhost.hidden = false;
-    }
-
-    if (g.origin === 'rack') {
-      const tileEl = dom.letterTiles?.querySelector(`.letter-tile[data-letter-id="${g.tileId}"]`);
-      if (tileEl) tileEl.classList.add('is-drag-source');
-    } else if (g.origin === 'draft' && g.geom.slotBtns[g.slotIndex]) {
-      g.geom.slotBtns[g.slotIndex].classList.add('is-drag-source');
-    }
-
-    updateDragVisual(g);
+    engageLetterLift(g, 'dragging');
     return;
   }
 
@@ -1703,16 +1737,28 @@ function handleGlobalLetterPointerUp(e) {
   const g = letterGesture.active;
   if (!g || e.pointerId !== g.pointerId) return;
 
+  clearTimeout(g.liftTimer);
   clearTimeout(g.holdTimer);
+  g.liftTimer = null;
   g.holdTimer = null;
   if (g.rafId) {
     cancelAnimationFrame(g.rafId);
     g.rafId = 0;
   }
+  g.sourceEl?.classList.remove('is-pressing');
 
   if (g.mode === 'pending') {
-    // Toque normal por debajo del umbral: dejar que el <button> dispare su click nativo
+    // Toque normal por debajo del umbral y < 160 ms: dejar que el <button> dispare su click nativo
     letterGesture.active = null;
+    return;
+  }
+
+  if (g.mode === 'lifted') {
+    // Se elevó por mantener pulsado pero soltó sin moverla: cancelar limpiamente sin clic residual
+    const pid = g.pointerId;
+    cleanupLetterDragVisuals(g);
+    letterGesture.active = null;
+    letterGesture.suppressClick = { active: true, fromTimeUp: false, pointerId: pid };
     return;
   }
 
@@ -4901,7 +4947,11 @@ function bindEvents() {
         cancelLetterGesture({ suppressClick: true });
         return;
       }
-      if (letterGesture.active.mode === 'pending' || letterGesture.active.mode === 'dragging') {
+      if (
+        letterGesture.active.mode === 'pending' ||
+        letterGesture.active.mode === 'lifted' ||
+        letterGesture.active.mode === 'dragging'
+      ) {
         e.preventDefault();
       }
     },
