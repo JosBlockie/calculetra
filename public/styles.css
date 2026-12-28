@@ -2902,7 +2902,7 @@ select:focus-visible {
 
 .capicua-peek:where([hidden], [data-closing]) {
   opacity: 0;
-  transform: translateX(-20px) rotate(-10deg);
+  transform: translateX(-20px) rotate(0deg);
 }
 
 .capicua-peek[hidden] {
