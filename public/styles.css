@@ -2245,10 +2245,17 @@ select:focus-visible {
   user-select: none;
 }
 
-.letter-tile:not(:disabled),
-#letters-board .letters-grid,
-#letters-board .word-slots {
+#letters-board .letter-tile:not(:disabled),
+#letters-board .word-char-btn:not(:disabled) {
   touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+#letter-drag-ghost {
+  transition: none;
+  pointer-events: none;
 }
 
 .letter-tile.is-drag-source {
