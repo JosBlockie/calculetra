@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Solucionador de Cifras y Letras online gratis | Calculetra</title>
+  <meta name="description" content="Cómo funciona el solucionador automático de Cifras y Letras en Calculetra: soluciones exactas, aproximaciones, diccionario local y límites de búsqueda.">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://calculetra.com/solucionador">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Calculetra">
+  <meta property="og:url" content="https://calculetra.com/solucionador">
+  <meta property="og:title" content="Solucionador de Cifras y Letras online gratis | Calculetra">
+  <meta property="og:description" content="Descubre cómo calcula Calculetra las operaciones paso a paso en Cifras y las palabras más largas en Letras.">
+  <meta property="og:image" content="https://calculetra.com/og-image.png">
+  <meta property="og:locale" content="es_ES">
+  <meta name="theme-color" content="#252422">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Google+Sans+Code:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/guides.css">
+  <script>
+    (function () {
+      var t = localStorage.getItem('calc-cifras-theme');
+      if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+      else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) document.documentElement.dataset.theme = 'light';
+    })();
+  </script>
+</head>
+<body>
+  <header class="guide-header">
+    <div class="guide-header-inner">
+      <a href="/" class="guide-brand" aria-label="Calculetra, volver a la aplicación">
+        <span class="guide-brand-badge" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 64 64" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 21.5h10M23 16.5v10" stroke="#52D18A" stroke-width="5.2"/>
+            <path d="M37 21.5h10" stroke="#F26B74" stroke-width="5.2"/>
+            <path d="M18 48.5L23 37.5L28 48.5M19.8 45.2H26.2" stroke="#5CA4F5" stroke-width="4.8"/>
+            <path d="M38 37.5V48.5M38 37.5H43C45.1 37.5 46.2 38.6 46.2 40.2C46.2 41.7 45 42.8 43 42.8H38M38 42.8H43.6C45.8 42.8 47 44 47 45.7C47 47.4 45.8 48.5 43.6 48.5H38" stroke="#B28DFF" stroke-width="4.8"/>
+          </svg>
+        </span>
+        <span>Calculetra</span>
+      </a>
+      <div class="guide-header-actions">
+        <button type="button" id="guide-theme-toggle" class="guide-theme-btn" aria-label="Cambiar tema claro u oscuro" title="Cambiar tema">◐</button>
+        <a href="/" class="guide-cta-btn">Abrir Calculetra</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="guide-main">
+    <nav class="guide-breadcrumb" aria-label="Ruta de navegación">
+      <a href="/">Calculetra</a>
+      <span aria-hidden="true">/</span>
+      <a href="/como-jugar">Cómo jugar</a>
+      <span aria-hidden="true">/</span>
+      <span aria-current="page">Solucionador</span>
+    </nav>
+
+    <div class="guide-hero">
+      <span class="guide-eyebrow">Motor integrado</span>
+      <h1>Solucionador de Cifras y Letras</h1>
+      <p class="guide-lead">
+        Al terminar una ronda —o cuando pulsas <strong>Solución</strong>— Calculetra calcula en tu propio navegador una secuencia válida de operaciones en Cifras y las palabras más largas disponibles en Letras.
+      </p>
+    </div>
+
+    <article class="guide-card">
+      <h2>Solucionador de Cifras: exacto o aproximación</h2>
+      <p>
+        El motor de Cifras explora combinaciones con las reglas oficiales (resultados enteros positivos y divisiones exactas) priorizando las soluciones con menos pasos. Si no existe el número exacto, devuelve la aproximación más cercana que haya encontrado.
+      </p>
+
+      <div class="example-box">
+        <div class="example-label">Ejemplo de solución en 2 pasos</div>
+        <div class="tiles-inline" aria-label="Fichas 100, 75, 50, 25, 9, 7 y objetivo 825">
+          <span class="tile-chip">100</span>
+          <span class="tile-chip">75</span>
+          <span class="tile-chip">50</span>
+          <span class="tile-chip">25</span>
+          <span class="tile-chip">9</span>
+          <span class="tile-chip">7</span>
+          <span class="tile-chip is-target">Objetivo: 825</span>
+        </div>
+        <ol class="example-steps">
+          <li>100 × 9 = 900</li>
+          <li>900 − 75 = <strong>825</strong> (exacto)</li>
+        </ol>
+      </div>
+
+      <h3>Límite de búsqueda y transparencia</h3>
+      <p>
+        Para que el navegador responda al instante incluso en teléfonos modestos, la búsqueda de Cifras tiene un límite de nodos explorados. Cuando una tirada muy abierta alcanza ese tope antes de revisar todo el árbol, Calculetra lo indica explícitamente como <strong>búsqueda acotada</strong> y no afirma que sea el óptimo matemático absoluto.
+      </p>
+    </article>
+
+    <article class="guide-card">
+      <h2>Solucionador de Letras y diccionario local</h2>
+      <p>
+        Con las 10 letras de la ronda, el buscador recorre el diccionario local de español (basado en <strong>RLA-ES v2.9</strong> ampliado con novedades RAE 2023–2025) y muestra las palabras válidas de mayor longitud a partir de 5 letras, respetando las repeticiones reales del atril y la <code>Ñ</code>.
+      </p>
+      <p>
+        Cada resultado enlaza directamente a <code>dle.rae.es</code> para consultar su definición. Al funcionar con un diccionario local sin depender de servidores externos, la respuesta es casi instantánea, aunque puede diferir puntualmente de la versión web más reciente de la RAE.
+      </p>
+    </article>
+
+    <div class="guide-bottom-cta">
+      <p>Prueba el solucionador con una ronda aleatoria o con las cifras de la tele en <a href="/jugar-con-la-tele">En directo</a>.</p>
+      <a href="/" class="guide-cta-btn">Abrir solucionador en la app</a>
+    </div>
+  </main>
+
+  <footer class="guide-footer">
+    <nav class="guide-footer-links" aria-label="Enlaces de la guía">
+      <a href="/">Abrir la app</a>
+      <a href="/como-jugar">Cómo jugar</a>
+      <a href="/jugar-con-la-tele">Jugar con la tele</a>
+      <a href="/solucionador">Solucionador</a>
+      <a href="/instalar">Instalar en móvil</a>
+      <a href="https://github.com/JosBlockie/calculetra" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </nav>
+    <div>Calculetra · Proyecto personal gratuito y sin ánimo de lucro · <a href="/como-jugar#aviso-legal">Aviso legal</a></div>
+  </footer>
+
+  <script>
+    (function () {
+      var btn = document.getElementById('guide-theme-toggle');
+      if (!btn) return;
+      btn.addEventListener('click', function () {
+        var next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+        document.documentElement.dataset.theme = next;
+        localStorage.setItem('calc-cifras-theme', next);
+      });
+    })();
+  </script>
+</body>
+</html>

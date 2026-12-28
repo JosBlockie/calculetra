@@ -2251,6 +2251,32 @@ select:focus-visible {
   transform: translateY(-0.5px);
 }
 
+.footer-links-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 8px;
+}
+
+.footer-sep {
+  opacity: 0.45;
+  user-select: none;
+}
+
+.help-guides-note {
+  margin: 0 0 8px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.help-guides-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 0.82rem;
+}
+
 .footer-version {
   margin-top: 6px !important;
   font-size: 0.68rem;
