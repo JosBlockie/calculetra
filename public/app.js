@@ -117,7 +117,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.5.28';
+const APP_VERSION = '1.5.29';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -2208,7 +2208,7 @@ function celebrateIfMaxLetters(canonical, { isFinalResult = false } = {}) {
   return false;
 }
 
-async function announceLettersMaxOnTimeUp() {
+async function announceLettersMaxOnTimeUp({ playFailAudio = false } = {}) {
   if (state.discipline !== 'letters') return;
   const token = state.roundToken;
   if (!isDictionaryLoaded()) {
@@ -2226,7 +2226,7 @@ async function announceLettersMaxOnTimeUp() {
         title: 'No hemos podido comprobar la ronda',
         body: 'No hemos podido cargar nuestro diccionario. Inténtalo de nuevo.',
         retryLabel: 'Reintentar',
-        onRetry: () => announceLettersMaxOnTimeUp(),
+        onRetry: () => announceLettersMaxOnTimeUp({ playFailAudio: false }),
       });
       syncPhaseUI();
       syncLettersUI();
@@ -2274,6 +2274,9 @@ async function announceLettersMaxOnTimeUp() {
       });
     }
   } else {
+    if (playFailAudio) {
+      playTimeUp();
+    }
     const ex = sampleBest ? `, como «${sampleBest}»` : '';
     showPresenterVerdict({
       presenter: 'helena',
@@ -2287,7 +2290,7 @@ async function announceLettersMaxOnTimeUp() {
   syncLettersUI();
 }
 
-async function evaluateDeferredWord(wordToCheck) {
+async function evaluateDeferredWord(wordToCheck, { playFailAudio = false } = {}) {
   const rawWord = (wordToCheck || '').trim();
   if (rawWord.length < 2) return;
   const token = state.roundToken;
@@ -2332,6 +2335,9 @@ async function evaluateDeferredWord(wordToCheck) {
   const check = validateWord(rawWord, { requireAccents: state.requireAccents });
 
   if (!check.valid) {
+    if (playFailAudio) {
+      playTimeUp();
+    }
     state.rejectedWord = { word: rawWord.toUpperCase(), reason: check.reason };
     if (check.reason === 'accent') {
       const suggestionUp = check.suggestion.toUpperCase();
@@ -2534,12 +2540,12 @@ function syncLettersUI() {
     roundEnded || state.phase === 'dealing' || (state.wordSlots.length === 0 && !canUndo);
   dom.btnLetterClear.classList.toggle('is-undo', canUndo);
   dom.lettersClearIcon.hidden = canUndo;
-  dom.lettersClearLabel.textContent = canUndo ? 'Deshacer' : 'Vaciar';
+  dom.lettersClearLabel.textContent = canUndo ? 'Deshacer' : 'Borrar todo';
   dom.btnLetterClear.setAttribute(
     'aria-label',
-    canUndo ? 'Deshacer vaciado del borrador' : 'Vaciar borrador'
+    canUndo ? 'Deshacer borrado' : 'Borrar todo'
   );
-  dom.btnLetterClear.title = canUndo ? 'Deshacer vaciado' : 'Vaciar borrador (Esc)';
+  dom.btnLetterClear.title = canUndo ? 'Deshacer borrado' : 'Borrar todo (Esc)';
 
   dom.btnLetterAccent.classList.toggle('is-armed', state.accentArmed);
   dom.btnLetterAccent.setAttribute('aria-pressed', String(state.accentArmed));
@@ -3474,7 +3480,7 @@ function finalizeRoundOnTimeUp({ playAudio = true } = {}) {
   state.timeLeft = 0;
   updateTimerVisual();
 
-  if (playAudio) {
+  if (playAudio && state.discipline !== 'letters') {
     playTimeUp();
   }
 
@@ -3488,12 +3494,12 @@ function finalizeRoundOnTimeUp({ playAudio = true } = {}) {
       const currentRaw = state.wordSlots.map((s) => s.char).join('');
       const candidate = state.lockedWord || (currentRaw.length >= 2 ? currentRaw : '');
       if (candidate) {
-        evaluateDeferredWord(candidate);
+        evaluateDeferredWord(candidate, { playFailAudio: playAudio });
       } else {
-        announceLettersMaxOnTimeUp();
+        announceLettersMaxOnTimeUp({ playFailAudio: playAudio });
       }
     } else {
-      announceLettersMaxOnTimeUp();
+      announceLettersMaxOnTimeUp({ playFailAudio: playAudio });
     }
   } else if (state.discipline === 'numbers' && !state.exactReached) {
     renderNumbersOps();

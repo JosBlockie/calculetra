@@ -430,10 +430,10 @@ select:focus-visible {
   width: 100%;
   max-width: 560px;
   margin: 0 auto;
-  padding: 18px 18px 28px;
+  padding: 16px 18px 14px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
   flex: 1;
 }
 
@@ -1987,16 +1987,17 @@ select:focus-visible {
 }
 
 .letters-clear-btn {
-  width: 108px;
+  width: 132px;
   min-height: 40px;
-  padding: 0 12px;
+  padding: 0 10px;
   border-radius: 12px;
   border: 1px solid var(--border);
   background: transparent;
   color: var(--text-primary);
   font-family: var(--font-mono);
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   font-weight: 600;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2034,12 +2035,12 @@ select:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 6px 10px;
+  padding: 6px 0;
   border-radius: 13px;
   background: var(--surface-subtle);
   border: 1px solid var(--border);
-  height: 64px;
-  min-height: 64px;
+  height: 76px;
+  min-height: 76px;
   flex-shrink: 0;
   transition: border-color var(--dur-fast) var(--ease-in-out), background-color var(--dur-fast) var(--ease-in-out);
 }
@@ -2054,8 +2055,8 @@ select:focus-visible {
   left: 0;
   top: 50%;
   width: 3.5px;
-  height: 40px;
-  margin-top: -20px;
+  height: 52px;
+  margin-top: -26px;
   border-radius: var(--radius-pill);
   background: var(--accent);
   box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.25);
@@ -2095,10 +2096,10 @@ select:focus-visible {
   display: flex;
   flex-wrap: nowrap;
   justify-content: center;
-  gap: clamp(2px, 0.8vw, 5px);
+  gap: clamp(3px, 0.85vw, 6px);
   width: 100%;
-  height: 46px;
-  min-height: 46px;
+  height: 60px;
+  min-height: 60px;
   flex-shrink: 0;
   align-items: center;
 }
@@ -2164,20 +2165,22 @@ select:focus-visible {
 }
 
 .word-char-btn {
-  flex: 0 1 9.2%;
-  max-width: 44px;
+  flex: 0 1 calc((100% - 9 * clamp(3px, 0.85vw, 6px)) / 10);
+  width: calc((100% - 9 * clamp(3px, 0.85vw, 6px)) / 10);
   min-width: 0;
-  height: clamp(38px, 9.5vw, 46px);
+  height: 60px;
   padding: 0;
-  border-radius: 9px;
+  border-radius: 11px;
   background: var(--surface-solid);
   border: 1.5px solid color-mix(in srgb, var(--accent) 45%, transparent);
   color: var(--text-primary);
-  font-size: clamp(1rem, 4.4vw, 1.35rem);
+  font-size: clamp(1.18rem, 5vw, 1.85rem);
+  line-height: 1;
   font-weight: 700;
   display: inline-grid;
   place-items: center;
   touch-action: none;
+  -webkit-touch-callout: none;
   -webkit-user-drag: none;
   user-select: none;
   opacity: 1;
@@ -2394,8 +2397,20 @@ select:focus-visible {
     gap: 8px;
   }
   .word-bar {
-    height: 56px;
-    min-height: 56px;
+    height: 68px;
+    min-height: 68px;
+  }
+  .word-slots {
+    height: 54px;
+    min-height: 54px;
+  }
+  .word-char-btn {
+    height: 54px;
+    border-radius: 8px;
+  }
+  .word-drop-caret {
+    height: 46px;
+    margin-top: -23px;
   }
   .letter-tile {
     height: 54px;
@@ -2511,7 +2526,7 @@ select:focus-visible {
   max-width: 560px;
   width: 100%;
   margin: 0 auto;
-  padding: 4px 18px calc(24px + env(safe-area-inset-bottom, 0px));
+  padding: 6px 18px calc(28px + env(safe-area-inset-bottom, 0px));
   text-align: center;
   font-size: 0.7rem;
   line-height: 1.6;

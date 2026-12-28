@@ -67,9 +67,12 @@
     const footerH = Math.ceil(footer.getBoundingClientRect().height || 0);
 
     // Calcular scroll real sin el padding reservado del propio modo flotante
+    // En la app principal solo activar modo flotante si hay scroll real sustancial (> 48px)
+    // para evitar que la barra flotante de Safari iOS (sin PWA) provoque falsos solapamientos
     const currentReserve = isFloating ? footerH : 0;
     const naturalDocH = docEl.scrollHeight - currentReserve;
-    const hasScroll = naturalDocH > viewportH + 18;
+    const scrollMinExcess = footer.classList.contains('footer') ? 48 : 18;
+    const hasScroll = naturalDocH > viewportH + scrollMinExcess;
     const extremeViewport =
       viewportH < MIN_FLOATING_VIEWPORT_H ||
       scale > MAX_FLOATING_ZOOM ||
