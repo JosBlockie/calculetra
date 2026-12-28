@@ -305,8 +305,12 @@ await test('Valida Ñ, tildes, diéresis, letras repetidas y sustitución de pal
   }
 
   // Sustitución VOTO -> OJO con BZTVIOOLJO
-  assert.equal(validateWord('VOTO', { requireAccents: true }).valid, true);
-  assert.equal(validateWord('OJO', { requireAccents: true }).valid, true);
+  // Palabras de menos de 5 letras no se aceptan en Letras (regla oficial del programa)
+  assert.equal(validateWord('VOTO', { requireAccents: true }).valid, false);
+  assert.equal(validateWord('VOTO', { requireAccents: true }).reason, 'short');
+  assert.equal(validateWord('OJO', { requireAccents: true }).valid, false);
+  assert.equal(validateWord('OJO', { requireAccents: true }).reason, 'short');
+  assert.equal(validateWord('BOTÓN', { requireAccents: true }).valid, true);
 });
 
 console.log('\n=== 6. Cambio de turno en Directo (Fase 2.1: Cifras <-> Letras) ===');

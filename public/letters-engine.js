@@ -220,14 +220,16 @@ function findAccentVariant(lowerWord) {
   return null;
 }
 
-export function validateWord(rawWord, { requireAccents = true } = {}) {
+export const MIN_LETTERS_WORD_LENGTH = 5;
+
+export function validateWord(rawWord, { requireAccents = true, minLength = MIN_LETTERS_WORD_LENGTH } = {}) {
   if (!exactSet) {
     return { valid: false, reason: 'loading', word: rawWord };
   }
 
   const lower = rawWord.trim().toLowerCase();
-  if (lower.length < 2) {
-    return { valid: false, reason: 'short', word: lower };
+  if (lower.length < minLength) {
+    return { valid: false, reason: 'short', word: lower, minLength };
   }
 
   if (exactSet.has(lower)) {

@@ -117,7 +117,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.5.29';
+const APP_VERSION = '1.5.30';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -2292,7 +2292,7 @@ async function announceLettersMaxOnTimeUp({ playFailAudio = false } = {}) {
 
 async function evaluateDeferredWord(wordToCheck, { playFailAudio = false } = {}) {
   const rawWord = (wordToCheck || '').trim();
-  if (rawWord.length < 2) return;
+  if (rawWord.length < 5) return;
   const token = state.roundToken;
 
   if (!isDictionaryLoaded()) {
@@ -2382,9 +2382,7 @@ async function evaluateDeferredWord(wordToCheck, { playFailAudio = false } = {})
     const body =
       maxLen > 0 && diff > 0
         ? `Te quedaste a ${diff} del máximo de ${maxLen} letras${ex}.`
-        : canonical.length < 5
-          ? 'Palabra válida en nuestro diccionario (en el programa puntúan desde 5 letras).'
-          : 'Palabra válida en nuestro diccionario.';
+        : 'Palabra válida en nuestro diccionario.';
     showPresenterVerdict({
       presenter: 'helena',
       variant: 'info',
@@ -2409,8 +2407,10 @@ async function submitCurrentWord() {
   if (!state.liveValidateWords) {
     // Si el temporizador está desactivado (∞), evaluar directamente al registrar
     if (!state.timerEnabled) {
-      if (currentRaw.length >= 2) {
+      if (currentRaw.length >= 5) {
         await evaluateDeferredWord(currentRaw);
+      } else if (currentRaw.length > 0) {
+        showWordFeedback('⚠ Mínimo 5 letras', 'warn');
       }
       return;
     }
@@ -2419,7 +2419,7 @@ async function submitCurrentWord() {
     if (state.timeLeft === 0) return;
 
     // Registrar palabra durante los 30s sin revelar validez hasta que acabe el tiempo
-    if (currentRaw.length >= 2) {
+    if (currentRaw.length >= 5) {
       state.lockedWord = currentRaw;
       state.rejectedWord = null;
       state.lettersRevealed = false;
@@ -2434,12 +2434,17 @@ async function submitCurrentWord() {
       renderWordSlots();
       clearWordFeedback();
       syncLettersUI();
+    } else if (currentRaw.length > 0) {
+      showWordFeedback('⚠ Mínimo 5 letras', 'warn');
     }
     return;
   }
 
   // Modo entrenar (validar sobre la marcha)
-  if (currentRaw.length < 2) return;
+  if (currentRaw.length < 5) {
+    if (currentRaw.length > 0) showWordFeedback('⚠ Mínimo 5 letras', 'warn');
+    return;
+  }
   const token = state.roundToken;
 
   if (!isDictionaryLoaded()) {
@@ -2461,7 +2466,7 @@ async function submitCurrentWord() {
     if (check.reason === 'accent') {
       showWordFeedback('⚠ Revisa la tilde (toca la vocal o ´)', 'warn');
     } else if (check.reason === 'short') {
-      showWordFeedback('⚠ Escribe al menos 2 letras', 'warn');
+      showWordFeedback('⚠ Mínimo 5 letras', 'warn');
     } else {
       showWordFeedback('✕ No encontramos esta palabra en nuestro diccionario', 'error');
     }
@@ -2484,8 +2489,7 @@ async function submitCurrentWord() {
     playExactChime();
   }
 
-  const note = canonical.length < 5 ? ' (en el programa puntúa desde 5)' : '';
-  showWordFeedback(`✓ Válida: ${canonical.toUpperCase()} · ${canonical.length} letras${note}`, 'valid');
+  showWordFeedback(`✓ Válida: ${canonical.toUpperCase()} · ${canonical.length} letras`, 'valid');
 
   for (const slot of state.wordSlots) {
     const tile = state.letterTiles.find((t) => t.id === slot.tileId);
@@ -2558,11 +2562,11 @@ function syncLettersUI() {
     dom.btnLetterSubmit.disabled = true;
   } else if (state.liveValidateWords || !state.timerEnabled) {
     dom.btnLetterSubmit.textContent = 'Registrar palabra';
-    dom.btnLetterSubmit.disabled = state.wordSlots.length < 2;
+    dom.btnLetterSubmit.disabled = state.wordSlots.length < 5;
   } else if (state.lockedWord) {
     const oldLen = state.lockedWord.length;
     const newLen = state.wordSlots.length;
-    if (newLen >= 2) {
+    if (newLen >= 5) {
       dom.btnLetterSubmit.textContent = `Sustituir ${oldLen} por ${newLen} letras`;
       isShorterReplace = newLen < oldLen;
       dom.btnLetterSubmit.disabled = false;
@@ -2572,7 +2576,7 @@ function syncLettersUI() {
     }
   } else {
     dom.btnLetterSubmit.textContent = 'Registrar palabra';
-    dom.btnLetterSubmit.disabled = state.wordSlots.length < 2;
+    dom.btnLetterSubmit.disabled = state.wordSlots.length < 5;
   }
   dom.btnLetterSubmit.classList.toggle('is-warn-submit', isShorterReplace);
 
@@ -3492,7 +3496,7 @@ function finalizeRoundOnTimeUp({ playAudio = true } = {}) {
     syncLettersUI();
     if (!state.liveValidateWords && !state.lettersRevealed) {
       const currentRaw = state.wordSlots.map((s) => s.char).join('');
-      const candidate = state.lockedWord || (currentRaw.length >= 2 ? currentRaw : '');
+      const candidate = state.lockedWord || (currentRaw.length >= 5 ? currentRaw : '');
       if (candidate) {
         evaluateDeferredWord(candidate, { playFailAudio: playAudio });
       } else {
