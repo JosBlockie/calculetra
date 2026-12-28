@@ -22,6 +22,7 @@ import {
   applyLiveTilesUndoClear,
   applyTargetBackspace,
   applyTargetDigit,
+  clearLettersDraftState,
   computeNumbersOp,
   createLiveNumbersDraft,
   createRoundClock,
@@ -37,6 +38,7 @@ import {
   removeStepWithCascade,
   shouldGlobalPauseResumeKey,
   toggleLiveSlotEdit,
+  undoLettersDraftState,
   validateLiveNumbersInput,
 } from '../public/game-rules.js';
 import { solveNumbers } from '../public/solver.js';
@@ -521,6 +523,34 @@ await test('Editar fichas desde paso 2: conserva objetivo 74, cambia 25 por 50 s
   d = applyLiveTilesUndoClear(d);
   assert.deepEqual(d.tiles, [2, 2, 7, 10, 50, 100]);
   assert.equal(d.targetDigits, '723');
+});
+
+console.log('\n=== 9. Letras v2: Vaciar y Deshacer por ID exacto (incluidas dos O y tildes) ===');
+
+await test('Vaciar y Deshacer recupera orden, tildes y IDs exactos de las dos O en OANVOSPEDG', () => {
+  const rack = [...'OANVOSPEDG'].map((ch, idx) => ({ id: idx + 1, char: ch, used: false }));
+  // Usar la segunda O (id=5) acentuada Ó, la P (id=7) y la primera O (id=1)
+  rack[4].used = true;
+  rack[6].used = true;
+  rack[0].used = true;
+  const draft = [
+    { tileId: 5, char: 'Ó' },
+    { tileId: 7, char: 'P' },
+    { tileId: 1, char: 'O' },
+  ];
+
+  const cleared = clearLettersDraftState(rack, draft);
+  assert.deepEqual(cleared.wordSlots, []);
+  assert.equal(cleared.letterTiles.every((t) => !t.used), true);
+  assert.deepEqual(cleared.undoDraft, draft);
+
+  const restored = undoLettersDraftState(cleared.letterTiles, cleared.undoDraft);
+  assert.deepEqual(restored.wordSlots, draft);
+  assert.equal(restored.undoDraft, null);
+  assert.equal(restored.letterTiles.find((t) => t.id === 5).used, true);
+  assert.equal(restored.letterTiles.find((t) => t.id === 7).used, true);
+  assert.equal(restored.letterTiles.find((t) => t.id === 1).used, true);
+  assert.equal(restored.letterTiles.find((t) => t.id === 2).used, false);
 });
 
 console.log(`\n=== Resumen motores JS ===`);

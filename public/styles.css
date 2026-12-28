@@ -1879,17 +1879,82 @@ select:focus-visible {
   border-top: 1px solid var(--border);
 }
 
-.word-bar {
+.letters-board-v2 {
   display: flex;
   flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+}
+
+.letters-draft-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 40px;
+}
+
+.letters-draft-count {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  letter-spacing: -0.01em;
+}
+
+.letters-clear-btn {
+  width: 108px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  font-weight: 600;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 10px 12px;
-  border-radius: var(--radius-lg);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out);
+}
+
+.letters-clear-btn:hover:not(:disabled) {
+  background: var(--surface-subtle);
+  border-color: var(--border-strong);
+}
+
+.letters-clear-btn:disabled {
+  opacity: 0.44;
+  cursor: default;
+}
+
+.letters-clear-btn.is-undo {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: rgba(var(--accent-rgb), 0.14);
+  color: var(--text-primary);
+}
+
+.letters-clear-btn svg[hidden] {
+  display: none;
+}
+
+.word-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 10px;
+  border-radius: 13px;
   background: var(--surface-subtle);
   border: 1px solid var(--border);
-  min-height: 108px;
+  height: 64px;
+  min-height: 64px;
+  flex-shrink: 0;
   transition: border-color var(--dur-fast) var(--ease-in-out), background-color var(--dur-fast) var(--ease-in-out);
 }
 
@@ -1920,82 +1985,85 @@ select:focus-visible {
   display: flex;
   flex-wrap: nowrap;
   justify-content: center;
-  gap: clamp(3px, 1.1vw, 6px);
+  gap: clamp(2px, 0.8vw, 5px);
   width: 100%;
-  height: 42px;
-  min-height: 42px;
+  height: 46px;
+  min-height: 46px;
   flex-shrink: 0;
   align-items: center;
 }
 
 .word-feedback {
   width: 100%;
-  min-height: 38px;
+  height: 36px;
+  min-height: 36px;
   display: flex;
   align-items: center;
   justify-content: center;
   text-align: center;
-  font-size: 0.76rem;
-  line-height: 1.3;
-  font-weight: 600;
+  font-size: 0.78rem;
+  line-height: 1.25;
+  font-weight: 500;
+  color: var(--text-secondary);
+  overflow: hidden;
+}
+
+.word-feedback.is-error {
   color: var(--danger);
+  font-weight: 600;
 }
 
 .word-feedback.is-ok {
   color: var(--success);
+  font-weight: 600;
 }
 
 .word-feedback.is-pending {
   color: var(--accent);
+  font-weight: 600;
 }
 
 .word-feedback.is-warn {
   color: var(--paprika);
+  font-weight: 600;
 }
 
 .letter-submit-btn.is-warn-submit {
-  background: var(--paprika);
-  border-color: var(--paprika);
-  color: #fffcf2;
+  background: #ffd085;
+  border-color: transparent;
+  color: #37200a;
 }
 
 .letter-submit-btn.is-warn-submit:hover:not(:disabled) {
-  background: var(--paprika-deep);
+  background: #ffc362;
+  color: #2b1806;
 }
 
-.target-circle:focus-visible {
-  outline: 2.5px solid var(--accent);
-  outline-offset: 4px;
+[data-theme="light"] .letter-submit-btn.is-warn-submit {
+  background: #f5b942;
+  color: #2c1905;
 }
 
-.timer-sub.is-pause-cue {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--text-primary);
-  font-weight: 600;
-  font-size: 0.72rem;
+[data-theme="light"] .letter-submit-btn.is-warn-submit:hover:not(:disabled) {
+  background: #e9a82b;
 }
 
 .word-placeholder {
-  font-size: 0.8rem;
+  font-size: 0.88rem;
   color: var(--text-muted);
 }
 
 .word-char-btn {
-  flex: 0 1 38px;
+  flex: 0 1 9.2%;
+  max-width: 44px;
   min-width: 0;
-  width: clamp(24px, 8.2vw, 38px);
-  height: clamp(34px, 9.5vw, 42px);
+  height: clamp(38px, 9.5vw, 46px);
   padding: 0;
-  border-radius: var(--radius-sm);
+  border-radius: 9px;
   background: var(--surface-solid);
   border: 1.5px solid color-mix(in srgb, var(--accent) 45%, transparent);
   color: var(--text-primary);
-  font-size: clamp(0.92rem, 4vw, 1.2rem);
+  font-size: clamp(1rem, 4.4vw, 1.35rem);
   font-weight: 700;
   display: inline-grid;
   place-items: center;
@@ -2012,7 +2080,7 @@ select:focus-visible {
 @starting-style {
   .word-char-btn {
     opacity: 0;
-    transform: scale(0.82);
+    transform: scale(0.84);
   }
 }
 
@@ -2022,7 +2090,7 @@ select:focus-visible {
 }
 
 .word-char-btn.has-accent {
-  background: color-mix(in srgb, var(--accent) 16%, var(--surface-solid));
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface-solid));
   border-color: var(--accent);
   color: var(--accent);
 }
@@ -2031,45 +2099,30 @@ select:focus-visible {
   color: var(--floral);
 }
 
-.word-feedback {
-  font-size: 0.76rem;
-  font-weight: 600;
-  color: var(--danger);
-  text-align: center;
-  min-height: 0;
-}
-
-.word-feedback:empty {
-  display: none;
-}
-
-.word-feedback.is-ok {
-  color: var(--success);
-}
-
-/* 10x1 Single Row Letters Grid (like the TV panel) */
+/* 10x1 Single Row Letters Grid (fija en 1 fila) */
 .letters-grid {
   display: grid;
   grid-template-columns: repeat(10, minmax(0, 1fr));
-  gap: 6px;
+  gap: clamp(3px, 0.85vw, 6px);
 }
 
 .letter-tile {
-  height: 58px;
-  border-radius: 12px;
-  font-size: 2rem;
+  height: 60px;
+  border-radius: 11px;
+  font-size: clamp(1.18rem, 5vw, 1.85rem);
   line-height: 1;
   padding: 0;
+  min-width: 0;
   background: #c4a4ff;
   border-color: #b18aff;
-  color: #26124d;
+  color: #231137;
   box-shadow: 0 2px 10px -4px rgba(155, 114, 242, 0.45);
 }
 
 [data-theme="dark"] .letter-tile {
-  background: #b994ff;
+  background: #bd9aff;
   border-color: #cfb5ff;
-  color: #211044;
+  color: #231137;
 }
 
 .letter-tile:not(:disabled):hover {
@@ -2083,21 +2136,33 @@ select:focus-visible {
   border-color: var(--border);
   border-style: dashed;
   color: var(--text-muted);
-  opacity: 0.28;
+  opacity: 0.42;
   box-shadow: none;
 }
 
 .letters-controls {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  gap: 8px;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.letters-controls .action-btn {
+  min-height: 50px;
+  border-radius: 14px;
+  font-size: 0.92rem;
 }
 
 .accent-btn.is-armed {
-  background: var(--accent);
+  background: color-mix(in srgb, var(--accent) 26%, var(--surface-solid));
   border-color: var(--accent);
+  color: var(--text-primary);
+  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.22);
+}
+
+[data-theme="dark"] .accent-btn.is-armed {
+  background: #54416f;
+  border-color: #c498ff;
   color: var(--floral);
-  box-shadow: 0 6px 16px -6px rgba(var(--accent-rgb), 0.55);
 }
 
 .accent-glyph {
@@ -2108,15 +2173,35 @@ select:focus-visible {
 
 .letter-submit-btn {
   width: 100%;
-  height: 46px;
-  border-radius: var(--radius-lg);
+  height: 52px;
+  border-radius: 14px;
+  font-size: 0.95rem;
 }
 
 .letter-submit-btn:disabled {
-  opacity: 0.58;
+  opacity: 0.52;
   color: color-mix(in srgb, var(--floral) 84%, transparent);
   cursor: not-allowed;
   box-shadow: none;
+}
+
+@media (max-width: 420px) {
+  .letters-board-v2 {
+    padding: 10px;
+    gap: 8px;
+  }
+  .word-bar {
+    height: 56px;
+    min-height: 56px;
+  }
+  .letter-tile {
+    height: 54px;
+    border-radius: 8px;
+  }
+  .letters-controls .action-btn {
+    min-height: 48px;
+    font-size: 0.88rem;
+  }
 }
 
 /* Found words & Solver words */
@@ -3781,8 +3866,8 @@ kbd {
 
 .numbers-pause-btn {
   flex-shrink: 0;
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   border: 2px solid var(--accent);
   background: rgba(var(--accent-rgb), 0.12);
@@ -3825,6 +3910,43 @@ kbd {
   position: relative;
   width: 100%;
   overflow: visible;
+}
+
+.numbers-target-stage[hidden] {
+  display: none !important;
+}
+
+/* Línea estable de estado de Letras bajo el reloj (altura fija = 0 px de salto) */
+.letters-status-line {
+  height: 44px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--accent) 82%, var(--text-primary));
+  letter-spacing: -0.01em;
+  padding: 0 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.letters-status-line[hidden] {
+  display: none !important;
+}
+
+[data-theme="light"] .letters-status-line {
+  color: var(--accent-deep);
+}
+
+@media (max-width: 420px) {
+  .letters-status-line {
+    font-size: 0.8rem;
+  }
 }
 
 .numbers-target-capsule {

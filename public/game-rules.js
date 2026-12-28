@@ -85,6 +85,50 @@ export function shouldGlobalPauseResumeKey({
 }
 
 /**
+ * Helpers puros para el borrador de Letras y Deshacer vaciado por ID de ficha
+ * (conserva orden, tildes y fichas exactas, incluidas letras repetidas como dos O).
+ */
+export function clearLettersDraftState(letterTiles, wordSlots) {
+  if (!Array.isArray(wordSlots) || wordSlots.length === 0) {
+    return {
+      letterTiles: letterTiles.map((t) => ({ ...t })),
+      wordSlots: [],
+      undoDraft: null,
+    };
+  }
+  const undoDraft = wordSlots.map((s) => ({ tileId: s.tileId, char: s.char }));
+  const freedIds = new Set(undoDraft.map((s) => s.tileId));
+  const nextTiles = letterTiles.map((t) =>
+    freedIds.has(t.id) ? { ...t, used: false } : { ...t }
+  );
+  return {
+    letterTiles: nextTiles,
+    wordSlots: [],
+    undoDraft,
+  };
+}
+
+export function undoLettersDraftState(letterTiles, undoDraft) {
+  if (!Array.isArray(undoDraft) || undoDraft.length === 0) {
+    return {
+      letterTiles: letterTiles.map((t) => ({ ...t })),
+      wordSlots: [],
+      undoDraft: null,
+    };
+  }
+  const restoredSlots = undoDraft.map((s) => ({ tileId: s.tileId, char: s.char }));
+  const usedIds = new Set(restoredSlots.map((s) => s.tileId));
+  const nextTiles = letterTiles.map((t) =>
+    usedIds.has(t.id) ? { ...t, used: true } : { ...t }
+  );
+  return {
+    letterTiles: nextTiles,
+    wordSlots: restoredSlots,
+    undoDraft: null,
+  };
+}
+
+/**
  * Calcula cuántas copias quedan disponibles de cada valor oficial dado un array
  * de 6 entradas crudas (strings o números), opcionalmente excluyendo un índice.
  */

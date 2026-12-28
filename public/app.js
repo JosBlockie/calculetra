@@ -6,6 +6,7 @@ import {
   applyLiveTilesUndoClear,
   applyTargetBackspace,
   applyTargetDigit,
+  clearLettersDraftState,
   cloneLiveNumbersDraft,
   computeNumbersOp,
   createLiveNumbersDraft,
@@ -23,6 +24,7 @@ import {
   removeStepWithCascade,
   shouldGlobalPauseResumeKey,
   toggleLiveSlotEdit,
+  undoLettersDraftState,
   validateLiveNumbersInput,
 } from './game-rules.js';
 import {
@@ -116,7 +118,6 @@ const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
 const NUMBERS_SECONDS = 45;
 const LETTERS_SECONDS = 30;
-const RING_CIRCUMFERENCE = 2 * Math.PI * 72; // r = 72
 
 function getRoundSeconds() {
   return state.discipline === 'letters' ? LETTERS_SECONDS : NUMBERS_SECONDS;
@@ -146,6 +147,8 @@ const state = {
   // Letters state
   letterTiles: [], // { id, char, used }
   wordSlots: [], // { tileId, char }
+  letterUndoDraft: null, // copia del borrador tras pulsar Vaciar (null si no hay deshacer)
+  wordFeedbackActive: false, // true si hay un aviso temporal/error activo en #word-feedback
   foundWords: [], // { word, length }
   lockedWord: '', // palabra registrada pendiente de veredicto en modo programa real
   rejectedWord: null, // { word, reason } cuando la palabra registrada es rechazada
@@ -206,7 +209,6 @@ const dom = {
   btnWelcomeLetters: document.getElementById('btn-welcome-letters'),
   btnWelcomeLive: document.getElementById('btn-welcome-live'),
   gameStage: document.getElementById('game-stage'),
-  heroStage: document.getElementById('hero-stage'),
 
   verdictWrapper: document.getElementById('verdict-wrapper'),
   verdictCard: document.getElementById('verdict-card'),
@@ -253,6 +255,9 @@ const dom = {
 
   numbersBoard: document.getElementById('numbers-board'),
   lettersBoard: document.getElementById('letters-board'),
+  lettersDraftCount: document.getElementById('letters-draft-count'),
+  lettersClearIcon: document.getElementById('letters-clear-icon'),
+  lettersClearLabel: document.getElementById('letters-clear-label'),
   wordBar: document.getElementById('word-bar'),
   wordSlots: document.getElementById('word-slots'),
   wordFeedback: document.getElementById('word-feedback'),
@@ -264,15 +269,9 @@ const dom = {
   wordsHistoryWrapper: document.getElementById('words-history-wrapper'),
   wordsHistoryList: document.getElementById('words-history-list'),
 
-  targetCircle: document.getElementById('target-circle'),
-  timerProgress: document.getElementById('timer-progress'),
-  circleActive: document.getElementById('circle-active'),
-  circlePaused: document.getElementById('circle-paused'),
-  targetDisplay: document.getElementById('target-display'),
-  timerSub: document.getElementById('timer-sub'),
-  pausedTime: document.getElementById('paused-time'),
-
   numbersHero: document.getElementById('numbers-hero'),
+  numbersTargetStage: document.getElementById('numbers-target-stage'),
+  lettersStatusLine: document.getElementById('letters-status-line'),
   numbersTimerLabel: document.getElementById('numbers-timer-label'),
   numbersTimerTrack: document.getElementById('numbers-timer-track'),
   numbersTimerFill: document.getElementById('numbers-timer-fill'),
@@ -289,10 +288,6 @@ const dom = {
   btnPauseAbandon: document.getElementById('btn-pause-abandon'),
   numbersFinishWrap: document.getElementById('numbers-finish-wrap'),
   btnNumbersFinish: document.getElementById('btn-numbers-finish'),
-
-  bestStatus: document.getElementById('best-status'),
-  bestValue: document.getElementById('best-value'),
-  bestDelta: document.getElementById('best-delta'),
 
   playArea: document.getElementById('play-area'),
   numbersOpsList: document.getElementById('numbers-ops-list'),
@@ -1308,6 +1303,7 @@ function loadLettersBoard(letters, { phase = 'playing', startTimer = true } = {}
     used: false,
   }));
   state.wordSlots = [];
+  state.letterUndoDraft = null;
   state.foundWords = [];
   state.lockedWord = '';
   state.rejectedWord = null;
@@ -1348,6 +1344,7 @@ function handleLetterTileClick(tileId, forcedChar = null) {
   if (!tile || tile.used) return;
 
   tile.used = true;
+  state.letterUndoDraft = null;
   let charToAdd = forcedChar ? forcedChar.toUpperCase() : tile.char;
 
   if (!forcedChar && state.accentArmed) {
@@ -1428,15 +1425,28 @@ function removeLastLetter() {
   syncLettersUI();
 }
 
-function clearCurrentWord() {
+function clearCurrentWord({ fromEscape = false } = {}) {
   if (state.phase !== 'playing' || state.discipline !== 'letters') return;
+  if (state.timerEnabled && state.timeLeft === 0) return;
   clearWordFeedback();
   state.accentArmed = false;
-  for (const slot of state.wordSlots) {
-    const tile = state.letterTiles.find((t) => t.id === slot.tileId);
-    if (tile) tile.used = false;
+
+  if (!fromEscape && state.wordSlots.length === 0 && state.letterUndoDraft) {
+    const restored = undoLettersDraftState(state.letterTiles, state.letterUndoDraft);
+    state.letterTiles = restored.letterTiles;
+    state.wordSlots = restored.wordSlots;
+    state.letterUndoDraft = null;
+    renderWordSlots();
+    syncLettersUI();
+    return;
   }
-  state.wordSlots = [];
+
+  if (state.wordSlots.length === 0) return;
+
+  const cleared = clearLettersDraftState(state.letterTiles, state.wordSlots);
+  state.letterTiles = cleared.letterTiles;
+  state.wordSlots = cleared.wordSlots;
+  state.letterUndoDraft = cleared.undoDraft;
   renderWordSlots();
   syncLettersUI();
 }
@@ -1452,6 +1462,7 @@ function resetLettersRound() {
     tile.used = false;
   }
   state.wordSlots = [];
+  state.letterUndoDraft = null;
   state.foundWords = [];
   state.lockedWord = '';
   state.rejectedWord = null;
@@ -1469,7 +1480,7 @@ function renderWordSlots() {
   if (state.wordSlots.length === 0) {
     const ph = document.createElement('span');
     ph.className = 'word-placeholder';
-    ph.textContent = '—';
+    ph.textContent = 'Elige una letra';
     dom.wordSlots.appendChild(ph);
     return;
   }
@@ -1482,6 +1493,7 @@ function renderWordSlots() {
     if (vowel) btn.classList.add('is-vowel');
     if (/[ÁÉÍÓÚÜ]/.test(slot.char)) btn.classList.add('has-accent');
     btn.textContent = slot.char;
+    btn.setAttribute('aria-label', `Quitar ${slot.char}`);
     btn.title = vowel ? 'Toca para quitar · mantén pulsado para tilde' : 'Toca para quitar';
 
     let holdTimer = null;
@@ -1518,14 +1530,32 @@ function renderWordSlots() {
   });
 }
 
+function getLettersDefaultHint() {
+  const roundEnded = state.timerEnabled && state.timeLeft === 0;
+  if (roundEnded || state.lettersRevealed) return '';
+  if (state.letterUndoDraft) return 'Borrador vacío. Puedes recuperarlo.';
+  if (state.accentArmed) return 'Elige la vocal que quieres acentuar.';
+  if (!state.liveValidateWords && state.lockedWord) return 'Solo cuenta la palabra registrada.';
+  if (state.wordSlots.length > 0) return 'Toca una letra de tu palabra para quitarla.';
+  return 'Cada ficha se puede usar una vez.';
+}
+
+function syncLettersHintLine() {
+  if (state.wordFeedbackActive) return;
+  dom.wordFeedback.textContent = getLettersDefaultHint();
+  dom.wordFeedback.classList.remove('is-ok', 'is-pending', 'is-warn', 'is-error');
+}
+
 function showWordFeedback(msg, tone = 'error', { persist = false } = {}) {
   // Backward-compatible: boolean true -> 'valid', false -> 'error'
   const resolvedTone =
     tone === true ? 'valid' : tone === false ? 'error' : tone;
+  state.wordFeedbackActive = true;
   dom.wordFeedback.textContent = msg;
   dom.wordFeedback.classList.toggle('is-ok', resolvedTone === 'valid');
   dom.wordFeedback.classList.toggle('is-pending', resolvedTone === 'pending');
   dom.wordFeedback.classList.toggle('is-warn', resolvedTone === 'warn');
+  dom.wordFeedback.classList.toggle('is-error', resolvedTone === 'error');
   dom.wordBar.classList.remove('is-error', 'is-valid', 'is-pending', 'is-warn');
   void dom.wordBar.offsetWidth;
   if (resolvedTone === 'valid') dom.wordBar.classList.add('is-valid');
@@ -1540,9 +1570,9 @@ function showWordFeedback(msg, tone = 'error', { persist = false } = {}) {
 
 function clearWordFeedback() {
   clearTimeout(state.wordFeedbackTimeout);
-  dom.wordFeedback.textContent = '';
-  dom.wordFeedback.classList.remove('is-ok', 'is-pending', 'is-warn');
+  state.wordFeedbackActive = false;
   dom.wordBar.classList.remove('is-error', 'is-valid', 'is-pending', 'is-warn');
+  syncLettersHintLine();
 }
 
 function getLettersTopSolutions(limit = 3) {
@@ -1768,6 +1798,7 @@ async function submitCurrentWord() {
       state.lockedWord = currentRaw;
       state.rejectedWord = null;
       state.lettersRevealed = false;
+      state.letterUndoDraft = null;
       // Limpiar casillas para que puedas seguir pensando otra más larga si quieres
       for (const slot of state.wordSlots) {
         const tile = state.letterTiles.find((t) => t.id === slot.tileId);
@@ -1776,11 +1807,7 @@ async function submitCurrentWord() {
       state.wordSlots = [];
       state.accentArmed = false;
       renderWordSlots();
-      showWordFeedback(
-        `Registrada: ${currentRaw.toUpperCase()} (${currentRaw.length}) — pendiente de validar al acabar`,
-        'pending',
-        { persist: true }
-      );
+      clearWordFeedback();
       syncLettersUI();
     }
     return;
@@ -1840,6 +1867,7 @@ async function submitCurrentWord() {
     if (tile) tile.used = false;
   }
   state.wordSlots = [];
+  state.letterUndoDraft = null;
   state.accentArmed = false;
   renderWordSlots();
   syncLettersUI();
@@ -1866,21 +1894,39 @@ function renderFoundWords() {
 }
 
 function syncLettersUI() {
+  const roundEnded = state.timerEnabled && state.timeLeft === 0;
   const btns = dom.letterTiles.querySelectorAll('.letter-tile[data-letter-id]');
   for (const btn of btns) {
     const id = Number(btn.dataset.letterId);
     const tile = state.letterTiles.find((t) => t.id === id);
     if (!tile) continue;
     btn.classList.toggle('is-used', tile.used);
-    btn.disabled = tile.used;
+    btn.disabled = tile.used || roundEnded || state.phase === 'dealing';
   }
+
+  dom.lettersDraftCount.textContent = `Tu palabra · ${state.wordSlots.length}/10`;
+
+  const canUndo =
+    !roundEnded &&
+    state.phase === 'playing' &&
+    state.wordSlots.length === 0 &&
+    Boolean(state.letterUndoDraft && state.letterUndoDraft.length > 0);
+  dom.btnLetterClear.disabled =
+    roundEnded || state.phase === 'dealing' || (state.wordSlots.length === 0 && !canUndo);
+  dom.btnLetterClear.classList.toggle('is-undo', canUndo);
+  dom.lettersClearIcon.hidden = canUndo;
+  dom.lettersClearLabel.textContent = canUndo ? 'Deshacer' : 'Vaciar';
+  dom.btnLetterClear.setAttribute(
+    'aria-label',
+    canUndo ? 'Deshacer vaciado del borrador' : 'Vaciar borrador'
+  );
+  dom.btnLetterClear.title = canUndo ? 'Deshacer vaciado' : 'Vaciar borrador (Esc)';
 
   dom.btnLetterAccent.classList.toggle('is-armed', state.accentArmed);
   dom.btnLetterAccent.setAttribute('aria-pressed', String(state.accentArmed));
-  dom.btnLetterBackspace.disabled = state.wordSlots.length === 0;
-  dom.btnLetterClear.disabled = state.wordSlots.length === 0;
+  dom.btnLetterAccent.disabled = roundEnded || state.phase === 'dealing';
+  dom.btnLetterBackspace.disabled = roundEnded || state.phase === 'dealing' || state.wordSlots.length === 0;
 
-  const roundEnded = state.timerEnabled && state.timeLeft === 0;
   let isShorterReplace = false;
   if (state.phase === 'dealing' || roundEnded) {
     dom.btnLetterSubmit.textContent = 'Registrar palabra';
@@ -1896,7 +1942,7 @@ function syncLettersUI() {
       isShorterReplace = newLen < oldLen;
       dom.btnLetterSubmit.disabled = false;
     } else {
-      dom.btnLetterSubmit.textContent = 'Registrar nueva palabra';
+      dom.btnLetterSubmit.textContent = 'Registrar palabra';
       dom.btnLetterSubmit.disabled = true;
     }
   } else {
@@ -1922,6 +1968,8 @@ function syncLettersUI() {
     dom.wordBar.classList.contains('is-warn')
   ) {
     clearWordFeedback();
+  } else {
+    syncLettersHintLine();
   }
 
   if (state.discipline === 'letters') {
@@ -2080,8 +2128,7 @@ function syncPhaseUI() {
   const isLetters = state.discipline === 'letters';
   const isWelcome = state.phase === 'welcome';
   const isVowelPick = state.phase === 'vowel-pick';
-  const isLettersPaused = isLetters && state.phase === 'paused';
-  const isNumbersPaused = !isLetters && state.phase === 'paused';
+  const isPaused = state.phase === 'paused';
   const isLiveSetup = state.phase === 'live-setup';
   const numbersFinished = isNumbersRoundFinished();
 
@@ -2092,9 +2139,10 @@ function syncPhaseUI() {
     dom.vowelPromptWrapper.classList.toggle('is-open', isVowelPick);
   }
 
-  // Switch active hero & board cleanly
-  dom.numbersHero.hidden = isLetters;
-  dom.heroStage.hidden = !isLetters;
+  // Cabecera de tiempo unificada para Cifras y Letras (sin reloj duplicado)
+  dom.numbersHero.hidden = false;
+  dom.numbersTargetStage.hidden = isLetters;
+  dom.lettersStatusLine.hidden = !isLetters;
   dom.numbersBoard.hidden = isLetters;
   dom.lettersBoard.hidden = !isLetters;
   if (isLetters) {
@@ -2120,43 +2168,24 @@ function syncPhaseUI() {
   dom.gameStage.classList.toggle('is-hidden-stage', hideStage);
   dom.gameStage.toggleAttribute('inert', hideStage);
 
-  // Never blur hero; blur play area when paused
-  dom.heroStage.classList.remove('is-blurred');
-  dom.heroStage.removeAttribute('inert');
+  dom.playArea.classList.toggle('is-blurred', isPaused);
+  dom.playArea.toggleAttribute('inert', isPaused);
+  document.body.classList.toggle('is-scroll-locked', isPaused);
 
-  const shouldBlurBoard = isLetters ? isLettersPaused : isNumbersPaused;
-  dom.playArea.classList.toggle('is-blurred', shouldBlurBoard);
-  dom.playArea.toggleAttribute('inert', shouldBlurBoard);
-  document.body.classList.toggle('is-scroll-locked', shouldBlurBoard);
-
-  // Cifras Pause Overlay (crisp above blurred board)
-  if (isNumbersPaused) {
+  // Superposición de Pausa unificada (acotada al tablero; cabecera siempre operativa)
+  if (isPaused) {
     dom.numbersPauseTime.textContent = state.timerEnabled
       ? `${state.timeLeft}s restantes`
-      : 'Tiempo infinito';
+      : 'Sin tiempo';
+    dom.btnPauseAbandon.hidden = isLetters;
     showElement(dom.numbersPauseOverlay);
   } else {
     hideElement(dom.numbersPauseOverlay);
   }
 
-  // Circle inner views (Letras)
-  if (isLettersPaused) {
-    hideElement(dom.circleActive);
-    showElement(dom.circlePaused);
-    dom.pausedTime.textContent = state.timerEnabled ? `Reanudar · ${state.timeLeft}s` : 'Reanudar';
-    dom.targetCircle.setAttribute('aria-label', 'Reanudar partida');
-  } else {
-    hideElement(dom.circlePaused);
-    showElement(dom.circleActive);
-    dom.targetCircle.setAttribute(
-      'aria-label',
-      state.timerRunning ? 'Pausar partida' : 'Reanudar partida'
-    );
-  }
-
   // Bottom actions bar:
   // - In Cifras: hidden during play/deal/pause; revealed with all 3 buttons when finished (0s, Exact, or Abandoned)
-  // - In Letras: always visible as before
+  // - In Letras: always visible outside the main card with lower visual weight
   const isDealing = state.phase === 'dealing';
   const showInfiniteFinish =
     !isLetters && !state.timerEnabled && state.phase === 'playing' && !numbersFinished;
@@ -2542,49 +2571,36 @@ function syncUI() {
   updateBestStatus();
 }
 
-let lastBestKey = '';
-
-function setBestCapsule(valueText, deltaText, stateClass) {
-  const key = `${valueText}|${deltaText}`;
-  dom.bestValue.textContent = valueText;
-  dom.bestDelta.textContent = deltaText;
-  dom.bestStatus.className = `status-pill is-visible ${stateClass}`.trim();
-
-  if (key !== lastBestKey) {
-    lastBestKey = key;
-    dom.bestStatus.classList.remove('is-bump');
-    void dom.bestStatus.offsetWidth;
-    dom.bestStatus.classList.add('is-bump');
-  }
-}
-
 function updateBestStatus() {
   if (state.phase === 'welcome' || state.phase === 'live-setup') {
-    dom.bestStatus.className = 'status-pill';
-    lastBestKey = '';
     return;
   }
 
   if (state.discipline === 'letters') {
+    const roundEnded = state.timerEnabled && state.timeLeft === 0;
+    // Evitar repetir el veredicto de Helena al acabar la ronda (mantiene altura fija 0 px)
+    if (state.lettersRevealed || (roundEnded && !state.liveValidateWords)) {
+      dom.lettersStatusLine.textContent = '';
+      return;
+    }
+    if (!state.liveValidateWords) {
+      if (state.lockedWord) {
+        dom.lettersStatusLine.textContent = `Registrada: ${state.lockedWord.toUpperCase()} · ${state.lockedWord.length} letras`;
+      } else {
+        dom.lettersStatusLine.textContent = 'Forma la palabra más larga';
+      }
+      return;
+    }
+    // Modo entrenamiento con validación inmediata: conserva mejor palabra válida
     if (state.foundWords.length > 0) {
       const best = state.foundWords.reduce(
         (acc, cur) => (cur.length > acc.length ? cur : acc),
         state.foundWords[0]
       );
-      setBestCapsule(best.word.toUpperCase(), `${best.length} · válida`, 'is-exact');
+      dom.lettersStatusLine.textContent = `Mejor válida: ${best.word.toUpperCase()} · ${best.length} letras`;
       return;
     }
-    if (state.rejectedWord) {
-      const label = state.rejectedWord.reason === 'accent' ? '✗ tilde' : '✗ no válida';
-      setBestCapsule(state.rejectedWord.word, label, 'is-invalid');
-      return;
-    }
-    if (!state.liveValidateWords && state.lockedWord && !state.lettersRevealed) {
-      setBestCapsule(state.lockedWord.toUpperCase(), `${state.lockedWord.length} · registrada`, 'is-registered');
-      return;
-    }
-    dom.bestStatus.className = 'status-pill';
-    lastBestKey = '';
+    dom.lettersStatusLine.textContent = 'Forma la palabra más larga';
     return;
   }
 
@@ -2655,110 +2671,60 @@ function showToast(msg, variant = 'default') {
 }
 
 /* ==========================================================================
-   Timer (Integrated into Target Circle Border)
+   Timer (Unified Linear Bar + Pause Button for Cifras & Letras)
    ========================================================================== */
 
 function updateTimerVisual() {
   const totalSec = getRoundSeconds();
-  dom.timerProgress.style.strokeDasharray = String(RING_CIRCUMFERENCE);
-  const isCircleFinished =
-    state.phase === 'dealing' ||
-    (state.discipline === 'numbers' && (state.exactReached || state.numbersAbandoned)) ||
-    (state.phase === 'playing' && state.timerEnabled && state.timeLeft === 0);
-  dom.targetCircle.disabled = isCircleFinished;
-  dom.targetCircle.classList.remove('is-welcome', 'is-paused', 'is-warning', 'is-urgent', 'is-exact');
+  const isLetters = state.discipline === 'letters';
+  const ratio = state.timerEnabled ? Math.max(0, state.timeLeft / totalSec) : 1;
 
-  // Update Cifras linear timer bar + pause button
-  if (state.discipline === 'numbers') {
-    const ratio = state.timerEnabled ? Math.max(0, state.timeLeft / totalSec) : 1;
-    dom.numbersTimerFill.style.transform = `scaleX(${ratio})`;
-    dom.numbersTimerFill.classList.remove('is-warning', 'is-urgent', 'is-exact', 'is-paused');
-    dom.numbersTimerTrack.hidden = !state.timerEnabled;
-    dom.btnNumbersPause.hidden = !state.timerEnabled;
-    dom.btnNumbersPause.disabled =
-      state.phase === 'dealing' ||
+  dom.numbersTimerFill.style.transform = `scaleX(${ratio})`;
+  dom.numbersTimerFill.classList.remove('is-warning', 'is-urgent', 'is-exact', 'is-paused');
+  dom.numbersTimerTrack.hidden = !state.timerEnabled;
+  dom.btnNumbersPause.hidden = !state.timerEnabled;
+
+  const isFinished = isLetters
+    ? state.phase === 'dealing' ||
+      state.lettersRevealed ||
+      (state.timerEnabled && state.timeLeft === 0)
+    : state.phase === 'dealing' ||
       state.exactReached ||
       state.numbersAbandoned ||
       state.numbersFinishedManually ||
       (state.timerEnabled && state.timeLeft === 0);
 
-    if (state.exactReached) {
-      dom.numbersTimerLabel.textContent = '¡Exacto!';
-      dom.numbersTimerFill.style.transform = 'scaleX(1)';
-      dom.numbersTimerFill.classList.add('is-exact');
-    } else if (state.numbersAbandoned) {
-      dom.numbersTimerLabel.textContent = 'Abandonada';
-      dom.numbersTimerFill.classList.add('is-paused');
-    } else if (state.numbersFinishedManually) {
-      dom.numbersTimerLabel.textContent = 'Ronda terminada';
-      dom.numbersTimerFill.classList.add('is-paused');
-    } else if (!state.timerEnabled) {
-      dom.numbersTimerLabel.textContent = '∞ Tiempo infinito';
-    } else if (state.phase === 'paused') {
-      dom.numbersTimerLabel.textContent = `Pausa · ${state.timeLeft}s`;
-      dom.numbersTimerFill.classList.add('is-paused');
-    } else {
-      dom.numbersTimerLabel.textContent = `${state.timeLeft}s`;
-      if (state.timeLeft <= 10 && state.timeLeft > 0) {
-        dom.numbersTimerFill.classList.add('is-urgent');
-      } else if (state.timeLeft <= 18 && state.timeLeft > 10) {
-        dom.numbersTimerFill.classList.add('is-warning');
-      } else if (state.timeLeft === 0) {
-        dom.numbersTimerFill.classList.add('is-paused');
-      }
-    }
-    return;
-  }
+  dom.btnNumbersPause.disabled = isFinished;
+  dom.btnNumbersPause.setAttribute(
+    'aria-label',
+    state.phase === 'paused' ? 'Reanudar partida' : 'Pausar partida'
+  );
 
-  if (state.discipline === 'letters') {
-    dom.targetDisplay.textContent = state.timerEnabled ? `${state.timeLeft}s` : '10';
-  }
-
-  if (state.phase === 'welcome') {
-    dom.targetCircle.classList.add('is-welcome');
-    dom.timerProgress.style.strokeDashoffset = '0';
-    return;
-  }
-
-  if (state.discipline === 'numbers' && state.exactReached) {
-    dom.targetCircle.classList.add('is-exact');
-    dom.timerSub.textContent = 'Exacto';
-    dom.timerProgress.style.strokeDashoffset = '0';
-    return;
-  }
-
-  if (!state.timerEnabled) {
-    dom.timerSub.textContent =
-      state.phase === 'paused' ? 'En pausa' : state.discipline === 'letters' ? 'letras' : '∞';
-    dom.timerProgress.style.strokeDashoffset = '0';
-    if (state.phase === 'paused') dom.targetCircle.classList.add('is-paused');
-    return;
-  }
-
-  const ratio = Math.max(0, state.timeLeft / totalSec);
-  dom.timerProgress.style.strokeDashoffset = String(RING_CIRCUMFERENCE * (1 - ratio));
-
-  if (state.phase === 'paused') {
-    dom.targetCircle.classList.add('is-paused');
-    dom.timerSub.classList.remove('is-pause-cue');
-    dom.timerSub.textContent = `Pausa · ${state.timeLeft}s`;
-    dom.pausedTime.textContent = `Reanudar · ${state.timeLeft}s`;
+  if (!isLetters && state.exactReached) {
+    dom.numbersTimerLabel.textContent = '¡Exacto!';
+    dom.numbersTimerFill.style.transform = 'scaleX(1)';
+    dom.numbersTimerFill.classList.add('is-exact');
+  } else if (!isLetters && state.numbersAbandoned) {
+    dom.numbersTimerLabel.textContent = 'Abandonada';
+    dom.numbersTimerFill.classList.add('is-paused');
+  } else if (!isLetters && state.numbersFinishedManually) {
+    dom.numbersTimerLabel.textContent = 'Ronda terminada';
+    dom.numbersTimerFill.classList.add('is-paused');
+  } else if (!state.timerEnabled) {
+    dom.numbersTimerLabel.textContent = isLetters ? 'Sin tiempo' : '∞ Tiempo infinito';
+  } else if (state.phase === 'paused') {
+    dom.numbersTimerLabel.textContent = `Pausa · ${state.timeLeft}s`;
+    dom.numbersTimerFill.classList.add('is-paused');
   } else {
-    const showPauseCue = state.discipline === 'letters' && state.timerRunning && state.timeLeft > 0;
-    dom.timerSub.classList.toggle('is-pause-cue', showPauseCue);
-    dom.timerSub.textContent = showPauseCue
-      ? '⏸ Pausar'
-      : state.discipline === 'letters'
-        ? 'letras'
-        : `${state.timeLeft}s`;
-    if (state.timeLeft <= 10 && state.timeLeft > 0) {
-      dom.targetCircle.classList.add('is-urgent');
-    } else if (state.timeLeft <= 18 && state.timeLeft > 10 && state.discipline === 'numbers') {
-      dom.targetCircle.classList.add('is-warning');
-    } else if (state.timeLeft <= 15 && state.timeLeft > 10 && state.discipline === 'letters') {
-      dom.targetCircle.classList.add('is-warning');
+    dom.numbersTimerLabel.textContent = `${state.timeLeft}s`;
+    const urgentAt = isLetters ? 5 : 10;
+    const warningAt = isLetters ? 10 : 18;
+    if (state.timeLeft <= urgentAt && state.timeLeft > 0) {
+      dom.numbersTimerFill.classList.add('is-urgent');
+    } else if (state.timeLeft <= warningAt && state.timeLeft > urgentAt) {
+      dom.numbersTimerFill.classList.add('is-warning');
     } else if (state.timeLeft === 0) {
-      dom.targetCircle.classList.add('is-paused');
+      dom.numbersTimerFill.classList.add('is-paused');
     }
   }
 }
@@ -2876,6 +2842,7 @@ function finalizeRoundOnTimeUp({ playAudio = true } = {}) {
   }
 
   if (state.discipline === 'letters') {
+    state.letterUndoDraft = null;
     syncLettersUI();
     if (!state.liveValidateWords && !state.lettersRevealed) {
       const currentRaw = state.wordSlots.map((s) => s.char).join('');
@@ -2938,6 +2905,7 @@ function syncClockAndSchedule({ allowTickAudio = true } = {}) {
   state.timeLeft = snap.displaySeconds;
   updateTimerVisual();
   if (state.discipline === 'letters') {
+    state.letterUndoDraft = null;
     syncLettersUI();
   } else {
     syncUI();
@@ -3061,6 +3029,7 @@ function restoreSession(snap) {
   state.numbersFinishedManually = Boolean(snap.numbersFinishedManually);
   state.letterTiles = (snap.letterTiles || []).map((t) => ({ ...t }));
   state.wordSlots = (snap.wordSlots || []).map((s) => ({ ...s }));
+  state.letterUndoDraft = null;
   state.foundWords = (snap.foundWords || []).map((w) => ({ ...w }));
   state.lockedWord = snap.lockedWord || '';
   state.lettersRevealed = Boolean(snap.lettersRevealed);
@@ -3845,31 +3814,32 @@ function handleGlobalKeydown(e) {
   if (state.discipline === 'letters') {
     if (key === 'Backspace') {
       e.preventDefault();
-      removeLastLetter();
+      if (!e.repeat) removeLastLetter();
       return;
     }
     if (key === 'Enter') {
       e.preventDefault();
-      submitCurrentWord();
+      if (!e.repeat) submitCurrentWord();
       return;
     }
     if (key === 'Escape') {
       e.preventDefault();
-      clearCurrentWord();
+      if (!e.repeat) clearCurrentWord({ fromEscape: true });
       return;
     }
     if (key === ' ') {
       e.preventDefault();
-      handleCircleClick();
+      if (!e.repeat) handleCircleClick();
       return;
     }
     if (key === 'Dead' || key === '´' || key === "'") {
       e.preventDefault();
-      handleAccentButton();
+      if (!e.repeat) handleAccentButton();
       return;
     }
     if (/^[a-zñáéíóúü]$/i.test(key)) {
       e.preventDefault();
+      if (e.repeat) return;
       const base = stripAccents(key).toUpperCase();
       const match = state.letterTiles.find((t) => !t.used && t.char === base);
       if (match) {
@@ -4157,10 +4127,6 @@ function bindEvents() {
     switchContext(state.discipline, 'live');
   });
 
-  dom.targetCircle.addEventListener('click', () => {
-    ensureAudio();
-    handleCircleClick();
-  });
   dom.btnSolve.addEventListener('click', openSolverModal);
   dom.btnRoundReset.addEventListener('click', resetCurrentRound);
   dom.btnPrimaryRound.addEventListener('click', () => {
@@ -4252,7 +4218,7 @@ function bindEvents() {
   // Letters board & live input events
   dom.btnLetterAccent.addEventListener('click', handleAccentButton);
   dom.btnLetterBackspace.addEventListener('click', removeLastLetter);
-  dom.btnLetterClear.addEventListener('click', clearCurrentWord);
+  dom.btnLetterClear.addEventListener('click', () => clearCurrentWord());
   dom.btnLetterSubmit.addEventListener('click', submitCurrentWord);
 
   dom.lettersLiveForm.addEventListener('submit', handleLettersLiveSubmit);

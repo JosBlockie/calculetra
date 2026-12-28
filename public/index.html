@@ -356,8 +356,8 @@
     <!-- Contenedor de juego (oculto desde el inicio hasta entrar a una escena de juego) -->
     <div id="game-stage" class="game-stage is-hidden-stage" inert>
       <div class="game-stage-inner">
-        <!-- Cabecera compacta de Cifras: barra de tiempo + pausa + cápsula de objetivo -->
-        <section class="numbers-hero" id="numbers-hero" aria-label="Cronómetro y número objetivo">
+        <!-- Cabecera compacta unificada (Cifras y Letras): barra de tiempo + pausa + objetivo/estado -->
+        <section class="numbers-hero" id="numbers-hero" aria-label="Cronómetro y estado de la ronda">
           <div class="numbers-timer-row">
             <div class="numbers-timer-bar-wrap">
               <span id="numbers-timer-label" class="numbers-timer-label">45s</span>
@@ -373,7 +373,7 @@
             </button>
           </div>
 
-          <div class="numbers-target-stage">
+          <div id="numbers-target-stage" class="numbers-target-stage">
             <div id="numbers-target-capsule" class="numbers-target-capsule" aria-live="polite">
               <div id="numbers-best-left" class="numbers-best-wrap is-left" aria-hidden="true">
                 <span id="numbers-best-left-val" class="numbers-best-val"></span>
@@ -386,43 +386,10 @@
               </div>
             </div>
           </div>
+
+          <!-- Línea estable de estado de Letras (nunca tapada por avisos del borrador) -->
+          <div id="letters-status-line" class="letters-status-line" aria-live="polite" hidden>Forma la palabra más larga</div>
         </section>
-
-        <!-- Círculo central (usado en Letras): Cronómetro integrado + Pausa -->
-        <section class="hero-stage" id="hero-stage" hidden aria-label="Número objetivo y cronómetro">
-      <button type="button" id="target-circle" class="target-circle is-welcome" aria-label="Empezar a jugar">
-        <svg class="circle-svg" viewBox="0 0 160 160" aria-hidden="true">
-          <circle class="circle-track" cx="80" cy="80" r="72"/>
-          <circle id="timer-progress" class="circle-progress" cx="80" cy="80" r="72"/>
-        </svg>
-
-        <div class="circle-content">
-          <!-- Estado normal: número objetivo + segundos sutiles -->
-          <div id="circle-active" class="circle-view" hidden>
-            <span id="target-display" class="target-number">---</span>
-            <span id="timer-sub" class="timer-sub">45s</span>
-          </div>
-
-          <!-- Estado pausa (solo oculta objetivo en modo Practicar) -->
-          <div id="circle-paused" class="circle-view" hidden>
-            <span class="play-icon" aria-hidden="true">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M7.5 4.8c0-1.1 1.2-1.8 2.2-1.2l10.2 6.2c.9.5.9 1.9 0 2.4L9.7 18.4c-1 .6-2.2-.1-2.2-1.2V4.8z"/>
-              </svg>
-            </span>
-            <span id="paused-time" class="circle-label">En pausa</span>
-          </div>
-        </div>
-      </button>
-
-      <!-- Cápsula de mejor aproximación (solo visible tras operar) -->
-      <div id="best-pill-wrap" class="best-pill-wrap">
-        <div id="best-status" class="status-pill" aria-live="polite">
-          <span id="best-value" class="best-value"></span>
-          <span id="best-delta" class="best-delta"></span>
-        </div>
-      </div>
-    </section>
 
     <!-- Escena C: Bocadillo de veredicto de David (Cifras) o Helena (Letras) al finalizar la ronda -->
     <section id="verdict-wrapper" class="collapsible verdict-collapsible" aria-label="Veredicto del experto" aria-live="polite">
@@ -521,36 +488,42 @@
         </section>
       </div>
 
-      <!-- Mesa de Letras (10 fichas, tildes y validación) -->
-      <section class="card board-card" id="letters-board" hidden aria-label="Mesa de letras">
+      <!-- Mesa de Letras (10 fichas, tildes, vaciar/deshacer y validación) -->
+      <section class="card board-card letters-board-v2" id="letters-board" hidden aria-label="Mesa de letras">
+        <div class="letters-draft-head">
+          <strong id="letters-draft-count" class="letters-draft-count">Tu palabra · 0/10</strong>
+          <button type="button" id="btn-letter-clear" class="letters-clear-btn" aria-label="Vaciar borrador" disabled title="Vaciar borrador (Esc)">
+            <svg id="letters-clear-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>
+            </svg>
+            <span id="letters-clear-label">Vaciar</span>
+          </button>
+        </div>
+
         <div class="word-bar" id="word-bar">
           <div id="word-slots" class="word-slots" aria-live="polite" aria-label="Palabra en construcción"></div>
-          <span id="word-feedback" class="word-feedback" role="status" aria-live="polite"></span>
         </div>
 
         <div id="letter-tiles" class="letters-grid" role="group" aria-label="Diez letras"></div>
 
         <div class="letters-controls">
-          <button type="button" id="btn-letter-accent" class="action-btn accent-btn" title="Poner o quitar tilde (´)">
+          <button type="button" id="btn-letter-accent" class="action-btn accent-btn" aria-pressed="false" title="Poner o quitar tilde (´)">
             <span class="accent-glyph" aria-hidden="true">´</span>
             <span>Tilde</span>
           </button>
-          <button type="button" id="btn-letter-backspace" class="action-btn" disabled title="Borrar letra (Backspace)">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/>
-              <line x1="18" y1="9" x2="12" y2="15"/>
-              <line x1="12" y1="9" x2="18" y2="15"/>
+          <button type="button" id="btn-letter-backspace" class="action-btn" disabled title="Borrar última letra (Retroceso)">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 12l6-8h14v16H8zM11 9l6 6m0-6l-6 6"/>
             </svg>
             <span>Borrar</span>
           </button>
-          <button type="button" id="btn-letter-clear" class="action-btn" disabled title="Limpiar palabra (Esc)">
-            <span>Limpiar</span>
-          </button>
         </div>
 
-        <button type="button" id="btn-letter-submit" class="btn btn-primary letter-submit-btn" disabled title="Fijar o comprobar palabra (Enter)">
-          Fijar palabra
+        <button type="button" id="btn-letter-submit" class="btn btn-primary letter-submit-btn" disabled title="Registrar palabra (Enter)">
+          Registrar palabra
         </button>
+
+        <div id="word-feedback" class="word-feedback letters-hint-line" role="status" aria-live="polite"></div>
       </section>
 
       <!-- Palabras válidas encontradas en la ronda de Letras -->
