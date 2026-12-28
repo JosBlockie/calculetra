@@ -17,6 +17,7 @@ import {
   getLiveTargetStatus,
   getRemainingDeckCounts,
   goToEditLiveTiles,
+  isCapicuaNumber,
   isLiveRoundClosed,
   removeStepWithCascade,
   toggleLiveSlotEdit,
@@ -897,19 +898,19 @@ function showPresenterVerdict({
 
 let capicuaTimeout = null;
 
-function isCapicua(num) {
-  const s = String(num);
-  return s.length >= 2 && s === s.split('').reverse().join('');
-}
-
 function hideCapicuaPeek() {
   clearTimeout(capicuaTimeout);
+  capicuaTimeout = null;
   if (dom.capicuaPeek) hideElement(dom.capicuaPeek);
 }
 
 function triggerCapicuaPeek(target) {
-  if (!dom.capicuaPeek || !isCapicua(target)) return;
+  if (!dom.capicuaPeek || !isCapicuaNumber(target)) {
+    hideCapicuaPeek();
+    return;
+  }
   clearTimeout(capicuaTimeout);
+  capicuaTimeout = null;
   showElement(dom.capicuaPeek);
   playSfx('capicua', () =>
     mixSegments(0.24, [
@@ -918,6 +919,7 @@ function triggerCapicuaPeek(target) {
     ])
   );
   capicuaTimeout = setTimeout(() => {
+    capicuaTimeout = null;
     hideElement(dom.capicuaPeek);
   }, 2500);
 }
@@ -2219,6 +2221,7 @@ function handleCircleClick() {
   }
 
   stopTimer();
+  hideCapicuaPeek();
   state.phase = 'paused';
   syncPhaseUI();
 }
@@ -2226,6 +2229,7 @@ function handleCircleClick() {
 function abandonNumbersRound() {
   if (state.discipline !== 'numbers') return;
   stopTimer();
+  hideCapicuaPeek();
   state.numbersAbandoned = true;
   state.phase = 'playing';
   state.selectedA = null;
@@ -2245,6 +2249,7 @@ function abandonNumbersRound() {
 function finishInfiniteNumbersRound() {
   if (state.discipline !== 'numbers' || state.timerEnabled || isNumbersRoundFinished()) return;
   stopTimer();
+  hideCapicuaPeek();
   state.numbersFinishedManually = true;
   state.phase = 'playing';
   state.selectedA = null;
@@ -2267,6 +2272,7 @@ function getTile(id) {
 function handleTileClick(tileId) {
   if (state.phase !== 'playing' || isNumbersRoundFinished()) return;
   if (isClockExpiredNow()) return;
+  hideCapicuaPeek();
   clearKbdBuffer();
   clearFeedback();
 

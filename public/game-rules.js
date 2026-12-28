@@ -36,6 +36,16 @@ export function isValidTargetValue(value) {
 }
 
 /**
+ * Devuelve true si el objetivo es un número capicúa entero de al menos 2 dígitos
+ * (ej. 101, 121, 999) y false para 123, 100, etc.
+ */
+export function isCapicuaNumber(value) {
+  if (!Number.isInteger(value) || value < 10) return false;
+  const s = String(value);
+  return s === s.split('').reverse().join('');
+}
+
+/**
  * Calcula cuántas copias quedan disponibles de cada valor oficial dado un array
  * de 6 entradas crudas (strings o números), opcionalmente excluyendo un índice.
  */

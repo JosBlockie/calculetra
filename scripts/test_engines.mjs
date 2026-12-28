@@ -31,6 +31,7 @@ import {
   getLiveTargetStatus,
   getRemainingDeckCounts,
   goToEditLiveTiles,
+  isCapicuaNumber,
   isLiveRoundClosed,
   removeStepWithCascade,
   toggleLiveSlotEdit,
@@ -70,6 +71,15 @@ await test('Suma, resta positiva, multiplicación y división exacta válidas', 
   assert.deepEqual(computeNumbersOp(25, '−', 4), { ok: true, result: 21 });
   assert.deepEqual(computeNumbersOp(25, '×', 4), { ok: true, result: 100 });
   assert.deepEqual(computeNumbersOp(100, '÷', 25), { ok: true, result: 4 });
+});
+
+await test('Detecta capicúas oficiales (101, 121, 999) y rechaza controles negativos (123, 100)', () => {
+  assert.equal(isCapicuaNumber(101), true);
+  assert.equal(isCapicuaNumber(121), true);
+  assert.equal(isCapicuaNumber(999), true);
+  assert.equal(isCapicuaNumber(123), false);
+  assert.equal(isCapicuaNumber(100), false);
+  assert.equal(isCapicuaNumber(7), false);
 });
 
 await test('Rechaza restas <= 0 y divisiones no exactas o entre 0', () => {
