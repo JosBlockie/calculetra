@@ -18,8 +18,10 @@ import {
   getRemainingDeckCounts,
   goToEditLiveTiles,
   isCapicuaNumber,
+  isInteractiveKeyTarget,
   isLiveRoundClosed,
   removeStepWithCascade,
+  shouldGlobalPauseResumeKey,
   toggleLiveSlotEdit,
   validateLiveNumbersInput,
 } from './game-rules.js';
@@ -3666,7 +3668,7 @@ async function openSolverModal() {
     }
     dom.solverSteps.appendChild(grid);
     dom.solverMeta.textContent = `Letras: ${rack.join(' · ')} — ${res.elapsedMs} ms`;
-    dom.solverDialog.showModal();
+    openModalDialog(dom.solverDialog, document.activeElement);
     return;
   }
 
@@ -3705,7 +3707,7 @@ async function openSolverModal() {
   });
 
   dom.solverMeta.textContent = `Fichas: ${baseNums.join(' · ')} — ${result.elapsedMs} ms`;
-  dom.solverDialog.showModal();
+  openModalDialog(dom.solverDialog, document.activeElement);
 }
 
 /* ==========================================================================
@@ -3779,12 +3781,23 @@ function handleDigitKey(digit) {
 }
 
 function handleGlobalKeydown(e) {
-  const tag = e.target?.tagName;
+  const target = e.target;
+  const targetInfo = {
+    targetTag: target?.tagName || '',
+    targetRole: target?.getAttribute?.('role') || '',
+    isContentEditable: Boolean(target?.isContentEditable),
+  };
+  const tag = targetInfo.targetTag;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-  if (dom.solverDialog.open || dom.helpDialog.open || dom.settingsDialog.open) return;
+  const hasOpenDialog = Boolean(
+    dom.solverDialog.open || dom.helpDialog.open || dom.settingsDialog.open
+  );
+  if (hasOpenDialog) return;
+
+  const interactiveTarget = isInteractiveKeyTarget(targetInfo);
 
   if (state.phase === 'welcome') {
-    if (e.key === 'Enter' || e.key === ' ') {
+    if (!interactiveTarget && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
       startReadyCountdown();
     }
@@ -3795,7 +3808,7 @@ function handleGlobalKeydown(e) {
     if (['3', '4', '5', '6'].includes(e.key)) {
       e.preventDefault();
       startReadyCountdown(e.key);
-    } else if (e.key === 'Enter' || e.key === ' ' || e.key.toLowerCase() === 'a') {
+    } else if (!interactiveTarget && (e.key === 'Enter' || e.key === ' ' || e.key.toLowerCase() === 'a')) {
       e.preventDefault();
       startReadyCountdown('auto');
     }
@@ -3803,7 +3816,7 @@ function handleGlobalKeydown(e) {
   }
 
   if (state.phase === 'paused') {
-    if (e.key === ' ' || e.key === 'Enter') {
+    if (shouldGlobalPauseResumeKey({ key: e.key, ...targetInfo, hasOpenDialog })) {
       e.preventDefault();
       handleCircleClick();
     }
@@ -3816,6 +3829,8 @@ function handleGlobalKeydown(e) {
   }
 
   if (state.phase !== 'playing') return;
+
+  if (interactiveTarget && (e.key === ' ' || e.key === 'Enter')) return;
 
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
     e.preventDefault();
@@ -3867,7 +3882,7 @@ function handleGlobalKeydown(e) {
     }
     if (key === '?') {
       e.preventDefault();
-      dom.helpDialog.showModal();
+      openModalDialog(dom.helpDialog, dom.btnHelp);
     }
     return;
   }
@@ -3926,13 +3941,23 @@ function handleGlobalKeydown(e) {
     openSolverModal();
   } else if (key === '?') {
     e.preventDefault();
-    dom.helpDialog.showModal();
+    openModalDialog(dom.helpDialog, dom.btnHelp);
   }
 }
 
 /* ==========================================================================
    Dialog Wiring
    ========================================================================== */
+
+const dialogOpenerMap = new WeakMap();
+
+function openModalDialog(dialog, opener = document.activeElement) {
+  if (!dialog || dialog.open) return;
+  if (opener instanceof HTMLElement) {
+    dialogOpenerMap.set(dialog, opener);
+  }
+  dialog.showModal();
+}
 
 function setupDialogs() {
   const dialogs = [dom.settingsDialog, dom.solverDialog, dom.helpDialog];
@@ -3941,6 +3966,14 @@ function setupDialogs() {
     dialog.addEventListener('cancel', (event) => {
       event.preventDefault();
       closeTopLayer(dialog);
+    });
+
+    dialog.addEventListener('close', () => {
+      const opener = dialogOpenerMap.get(dialog);
+      dialogOpenerMap.delete(dialog);
+      if (opener && opener.isConnected && !opener.disabled) {
+        opener.focus();
+      }
     });
 
     dialog.querySelectorAll('[data-close-dialog]').forEach((btn) => {
@@ -4069,20 +4102,21 @@ function bindEvents() {
   dom.btnSound.addEventListener('click', toggleSound);
   dom.btnSettings.addEventListener('click', () => {
     checkForUpdates();
-    dom.settingsDialog.showModal();
+    openModalDialog(dom.settingsDialog, dom.btnSettings);
   });
-  dom.btnHelp.addEventListener('click', () => dom.helpDialog.showModal());
+  dom.btnHelp.addEventListener('click', () => openModalDialog(dom.helpDialog, dom.btnHelp));
   dom.btnVersionReload.addEventListener('click', forceReloadApp);
   dom.btnRevealContact.addEventListener('click', revealContactBox);
   dom.btnCopyMail.addEventListener('click', copyContactAddress);
   dom.exactCelebrationCard.addEventListener('click', hideExactCelebration);
 
-  // Prevent touch scrolling on iOS while screen is blurred
+  // Prevent touch scrolling on iOS while screen is blurred (never block pinch-zoom or dialogs)
   document.addEventListener(
     'touchmove',
     (e) => {
       if (!document.body.classList.contains('is-scroll-locked')) return;
-      if (e.target?.closest?.('dialog[open]')) return;
+      if (e.touches && e.touches.length > 1) return;
+      if (e.target?.closest?.('dialog[open], .topbar')) return;
       e.preventDefault();
     },
     { passive: false }
@@ -4153,6 +4187,10 @@ function bindEvents() {
   dom.settingInfiniteTime.addEventListener('change', () => {
     state.infiniteTime = dom.settingInfiniteTime.checked;
     localStorage.setItem('calc-cifras-infinite-time', String(state.infiniteTime));
+    if (state.phase === 'paused') {
+      showToast('Se aplicará en la siguiente ronda');
+      return;
+    }
     syncEffectiveTimer();
     if (state.phase === 'playing') {
       if (state.timerEnabled) resetTimer(true);
@@ -4173,6 +4211,10 @@ function bindEvents() {
       state.largeCount = pill.dataset.large;
       localStorage.setItem('calc-cifras-large', state.largeCount);
       syncSettingsUI();
+      if (state.phase === 'paused') {
+        showToast('Se aplicará en la siguiente ronda');
+        return;
+      }
       if (state.mode === 'solo' && state.phase === 'playing') {
         startSoloRound();
       }
@@ -4184,6 +4226,10 @@ function bindEvents() {
       state.vowelCount = pill.dataset.vowels;
       localStorage.setItem('calc-cifras-vowels', state.vowelCount);
       syncSettingsUI();
+      if (state.phase === 'paused') {
+        showToast('Se aplicará en la siguiente ronda');
+        return;
+      }
       if (state.discipline === 'letters' && state.mode === 'solo' && state.phase === 'playing') {
         startSoloLettersRound();
       }

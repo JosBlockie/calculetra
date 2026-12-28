@@ -32,8 +32,10 @@ import {
   getRemainingDeckCounts,
   goToEditLiveTiles,
   isCapicuaNumber,
+  isInteractiveKeyTarget,
   isLiveRoundClosed,
   removeStepWithCascade,
+  shouldGlobalPauseResumeKey,
   toggleLiveSlotEdit,
   validateLiveNumbersInput,
 } from '../public/game-rules.js';
@@ -202,6 +204,19 @@ await test('Conserva fracciones al pausar y reanudar sin perder milisegundos', (
   assert.equal(snap.remainingMs, 43000);
   assert.equal(snap.displaySeconds, 43);
   assert.equal(snap.expired, false);
+});
+
+await test('Atajo de pausa: solo Espacio sin foco interactivo ni diálogo abierto reanuda', () => {
+  assert.equal(shouldGlobalPauseResumeKey({ key: ' ', targetTag: 'BODY', hasOpenDialog: false }), true);
+  assert.equal(shouldGlobalPauseResumeKey({ key: 'Enter', targetTag: 'BODY', hasOpenDialog: false }), false);
+  assert.equal(shouldGlobalPauseResumeKey({ key: ' ', targetTag: 'BUTTON', hasOpenDialog: false }), false);
+  assert.equal(shouldGlobalPauseResumeKey({ key: ' ', targetTag: 'INPUT', hasOpenDialog: false }), false);
+  assert.equal(shouldGlobalPauseResumeKey({ key: ' ', targetTag: 'DIV', targetRole: 'tab', hasOpenDialog: false }), false);
+  assert.equal(shouldGlobalPauseResumeKey({ key: ' ', targetTag: 'BODY', hasOpenDialog: true }), false);
+  assert.equal(isInteractiveKeyTarget({ targetTag: 'BUTTON' }), true);
+  assert.equal(isInteractiveKeyTarget({ targetTag: 'A' }), true);
+  assert.equal(isInteractiveKeyTarget({ targetTag: 'DIV', targetRole: 'button' }), true);
+  assert.equal(isInteractiveKeyTarget({ targetTag: 'MAIN' }), false);
 });
 
 await test('Detecta vencimiento al volver de segundo plano y garantiza cierre único (doble pulsación)', () => {

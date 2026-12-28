@@ -3942,16 +3942,27 @@ kbd {
   background: var(--success);
 }
 
-/* Pause overlay (crisp above blurred board) */
+/* Play stage wrapper: scopes pause overlay strictly to the game board area (never covers .topbar) */
+.play-stage-wrap {
+  position: relative;
+  width: 100%;
+}
+
+/* Pause overlay (crisp above blurred board, strictly scoped to game area) */
 .numbers-pause-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 35;
+  position: absolute;
+  inset: -4px -8px;
+  z-index: 15;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 20px;
+  border-radius: 24px;
   background: rgba(20, 19, 17, 0.28);
+}
+
+[data-theme="light"] .numbers-pause-overlay {
+  background: rgba(246, 244, 238, 0.42);
 }
 
 .numbers-pause-overlay[hidden] {

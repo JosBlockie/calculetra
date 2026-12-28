@@ -440,22 +440,24 @@
       </div>
     </section>
 
-    <!-- Superposición de Pausa de Cifras (nítida sobre el tablero difuminado) -->
-    <div id="numbers-pause-overlay" class="numbers-pause-overlay" role="dialog" aria-modal="false" aria-label="Partida en pausa" hidden>
-      <div class="card numbers-pause-card">
-        <span class="section-eyebrow">En pausa</span>
-        <p id="numbers-pause-time" class="numbers-pause-time">45s restantes</p>
-        <button type="button" id="btn-pause-resume" class="btn btn-primary numbers-pause-resume">
-          Reanudar
-        </button>
-        <button type="button" id="btn-pause-abandon" class="numbers-pause-abandon">
-          Abandonar ronda
-        </button>
+    <!-- Contenedor del tablero + superposición de pausa acotada al área de juego (nunca cubre .topbar) -->
+    <div class="play-stage-wrap">
+      <!-- Superposición de Pausa de Cifras (hermana de #play-area, nunca descendiente del tablero inert) -->
+      <div id="numbers-pause-overlay" class="numbers-pause-overlay" role="dialog" aria-modal="false" aria-label="Partida en pausa" hidden>
+        <div class="card numbers-pause-card">
+          <span class="section-eyebrow">En pausa</span>
+          <p id="numbers-pause-time" class="numbers-pause-time">45s restantes</p>
+          <button type="button" id="btn-pause-resume" class="btn btn-primary numbers-pause-resume">
+            Reanudar
+          </button>
+          <button type="button" id="btn-pause-abandon" class="numbers-pause-abandon">
+            Abandonar ronda
+          </button>
+        </div>
       </div>
-    </div>
 
-    <!-- Zona interactiva del tablero (se desenfoca en pausa) -->
-    <div id="play-area" class="play-area is-blurred">
+      <!-- Zona interactiva del tablero (se desenfoca y queda inert en pausa) -->
+      <div id="play-area" class="play-area is-blurred">
       <!-- Mesa de cálculo (Cifras v2) -->
       <div class="numbers-board-stage">
         <section class="numbers-board-v2" id="numbers-board" aria-label="Mesa de cálculo">
@@ -587,6 +589,7 @@
         <button type="button" id="btn-primary-round" class="btn btn-outline-accent is-primary-outline" title="Nueva cifra (N)">
           Nueva
         </button>
+      </div>
       </div>
     </div>
       </div>

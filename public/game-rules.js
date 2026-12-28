@@ -45,6 +45,45 @@ export function isCapicuaNumber(value) {
   return s === s.split('').reverse().join('');
 }
 
+const INTERACTIVE_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A', 'SUMMARY']);
+const INTERACTIVE_ROLES = new Set([
+  'button',
+  'tab',
+  'link',
+  'switch',
+  'checkbox',
+  'radio',
+  'menuitem',
+]);
+
+/**
+ * Determina si el destino de un evento de teclado es un control interactivo
+ * que debe recibir Espacio/Enter de forma nativa (sin ser secuestrado por atajos globales).
+ */
+export function isInteractiveKeyTarget({ targetTag = '', targetRole = '', isContentEditable = false } = {}) {
+  if (isContentEditable) return true;
+  if (INTERACTIVE_TAGS.has(String(targetTag).toUpperCase())) return true;
+  if (INTERACTIVE_ROLES.has(String(targetRole).toLowerCase())) return true;
+  return false;
+}
+
+/**
+ * En fase 'paused', solo Espacio sin diálogo abierto ni control interactivo enfocado
+ * debe reanudar la partida. Si el foco está en un botón (Reanudar, Ajustes, Sonido, etc.),
+ * el botón se activa una sola vez de forma nativa.
+ */
+export function shouldGlobalPauseResumeKey({
+  key = '',
+  targetTag = '',
+  targetRole = '',
+  isContentEditable = false,
+  hasOpenDialog = false,
+} = {}) {
+  if (hasOpenDialog) return false;
+  if (isInteractiveKeyTarget({ targetTag, targetRole, isContentEditable })) return false;
+  return key === ' ';
+}
+
 /**
  * Calcula cuántas copias quedan disponibles de cada valor oficial dado un array
  * de 6 entradas crudas (strings o números), opcionalmente excluyendo un índice.
