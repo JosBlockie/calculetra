@@ -112,7 +112,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.5.22';
+const APP_VERSION = '1.5.23';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -3148,6 +3148,7 @@ function switchContext(nextDiscipline, nextMode, { autoStartIfFresh = false } = 
     if (saved && saved.phase !== 'welcome' && saved.phase !== 'dealing' && saved.phase !== 'vowel-pick') {
       restoreSession(saved);
     } else if (autoStartIfFresh) {
+      if (state.phase === 'dealing') state.phase = 'welcome';
       startReadyCountdown();
     } else if (nextDiscipline === 'letters') {
       prepareWelcomeLettersBoard();

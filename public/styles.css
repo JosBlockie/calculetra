@@ -1886,6 +1886,10 @@ select:focus-visible {
   padding: 14px;
 }
 
+.letters-board-v2[hidden] {
+  display: none !important;
+}
+
 .letters-draft-head {
   display: flex;
   align-items: center;
