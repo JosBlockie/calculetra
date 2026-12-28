@@ -2871,12 +2871,12 @@ select:focus-visible {
 }
 
 .capicua-peek {
-  position: fixed;
-  top: auto;
-  bottom: max(18px, env(safe-area-inset-bottom, 0px));
-  right: 16px;
-  left: auto;
-  z-index: 40;
+  position: absolute;
+  top: calc(50px + 12px);
+  left: 6px;
+  right: auto;
+  bottom: auto;
+  z-index: 12;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2884,25 +2884,25 @@ select:focus-visible {
   pointer-events: none;
   user-select: none;
   opacity: 1;
-  transform: translateY(0) rotate(4deg);
+  transform: translateX(0) rotate(5deg);
   transform-origin: bottom center;
   transition:
-    display 320ms,
-    opacity 240ms var(--ease-out),
-    transform 360ms var(--ease-spring);
+    display 360ms,
+    opacity 260ms var(--ease-out),
+    transform 380ms var(--ease-spring);
   transition-behavior: allow-discrete;
 }
 
 @starting-style {
   .capicua-peek {
     opacity: 0;
-    transform: translateY(48px) rotate(0deg);
+    transform: translateX(-20px) rotate(-10deg);
   }
 }
 
 .capicua-peek:where([hidden], [data-closing]) {
   opacity: 0;
-  transform: translateY(48px) rotate(0deg);
+  transform: translateX(-20px) rotate(-10deg);
 }
 
 .capicua-peek[hidden] {
@@ -2933,45 +2933,32 @@ select:focus-visible {
   image-rendering: crisp-edges;
 }
 
+@media (max-width: 520px) {
+  .capicua-peek {
+    top: calc(48px + 10px);
+    left: 4px;
+  }
+
+  .capicua-avatar {
+    width: 64px;
+    height: 64px;
+  }
+}
+
 @media (min-width: 768px) {
-  .numbers-ops-col > .capicua-peek {
-    position: absolute;
+  .capicua-peek {
     top: calc(54px + 14px);
     left: 6px;
-    right: auto;
-    bottom: auto;
-    z-index: 12;
-    transform: translateX(0);
-    transform-origin: left center;
-    transition:
-      display 260ms,
-      opacity 220ms var(--ease-out),
-      transform 280ms var(--ease-out);
-    transition-behavior: allow-discrete;
-  }
-
-  @starting-style {
-    .numbers-ops-col > .capicua-peek {
-      opacity: 0;
-      transform: translateX(-16px);
-    }
-  }
-
-  .numbers-ops-col > .capicua-peek:where([hidden], [data-closing]) {
-    opacity: 0;
-    transform: translateX(-16px);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .capicua-peek,
-  .numbers-ops-col > .capicua-peek {
+  .capicua-peek {
     transition: none;
     transform: none;
   }
 
-  .capicua-peek:where([hidden], [data-closing]),
-  .numbers-ops-col > .capicua-peek:where([hidden], [data-closing]) {
+  .capicua-peek:where([hidden], [data-closing]) {
     transform: none;
   }
 }
