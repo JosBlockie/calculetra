@@ -2245,7 +2245,9 @@ select:focus-visible {
   user-select: none;
 }
 
-.letter-tile:not(:disabled) {
+.letter-tile:not(:disabled),
+#letters-board .letters-grid,
+#letters-board .word-slots {
   touch-action: none;
 }
 

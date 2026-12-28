@@ -117,7 +117,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.5.25';
+const APP_VERSION = '1.5.26';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -1650,7 +1650,10 @@ function handleGlobalLetterPointerMove(e) {
     g.holdTimer = null;
     g.mode = 'dragging';
 
-    if (dom.lettersBoard) {
+    // Captura en el contenedor estable solo para ratón/lápiz (en iOS Safari touch,
+    // setPointerCapture en pointermove sobre un ancestro puede disparar pointercancel/lostpointercapture;
+    // los listeners globales en window + touchmove non-passive garantizan el seguimiento táctil)
+    if (g.pointerType !== 'touch' && dom.lettersBoard) {
       try {
         dom.lettersBoard.setPointerCapture(g.pointerId);
         g.captured = true;
@@ -4889,13 +4892,28 @@ function bindEvents() {
   // Unified Pointer Events drag & click-suppression listeners for Letras
   window.addEventListener('pointermove', handleGlobalLetterPointerMove, { passive: true });
   window.addEventListener('pointerup', handleGlobalLetterPointerUp, { passive: true });
+  // Evita que iOS Safari robe el gesto táctil con scroll vertical y dispare pointercancel
+  document.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!letterGesture.active) return;
+      if (e.touches && e.touches.length > 1) {
+        cancelLetterGesture({ suppressClick: true });
+        return;
+      }
+      if (letterGesture.active.mode === 'pending' || letterGesture.active.mode === 'dragging') {
+        e.preventDefault();
+      }
+    },
+    { passive: false }
+  );
   window.addEventListener('pointercancel', (e) => {
     if (letterGesture.active && e.pointerId === letterGesture.active.pointerId) {
       cancelLetterGesture({ suppressClick: true });
     }
   });
   dom.lettersBoard?.addEventListener('lostpointercapture', (e) => {
-    if (letterGesture.active && e.pointerId === letterGesture.active.pointerId) {
+    if (letterGesture.active?.captured && e.pointerId === letterGesture.active.pointerId) {
       cancelLetterGesture({ suppressClick: true });
     }
   });
