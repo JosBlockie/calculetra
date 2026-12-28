@@ -4340,10 +4340,18 @@ function bindEvents() {
   document.addEventListener('keydown', handleGlobalKeydown);
 }
 
+function consumeHashRoute() {
+  if (window.location.hash !== '#directo') return;
+  window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  switchContext(state.discipline, 'live');
+}
+
 cleanReloadQueryParam();
 loadPreferences();
 preloadAudioAssets();
 setupDialogs();
 bindEvents();
 prepareWelcomeBoard();
+consumeHashRoute();
+window.addEventListener('hashchange', consumeHashRoute);
 checkForUpdates();
