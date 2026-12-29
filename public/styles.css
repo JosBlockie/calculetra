@@ -4498,6 +4498,10 @@ kbd {
   transform: scale(0.94);
 }
 
+.numbers-pause-btn svg[hidden] {
+  display: none !important;
+}
+
 .numbers-pause-btn:disabled {
   opacity: 0.32;
   cursor: default;
@@ -4653,7 +4657,7 @@ kbd {
   width: 100%;
 }
 
-/* Pause overlay (crisp above blurred board, strictly scoped to game area) */
+/* Menú único de ronda (Pausa / Opciones), acotado al área de juego */
 .numbers-pause-overlay {
   position: absolute;
   inset: -4px -8px;
@@ -4661,13 +4665,32 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: 14px;
   border-radius: 24px;
-  background: rgba(20, 19, 17, 0.28);
+  background: rgba(20, 19, 17, 0.34);
+  overflow-y: auto;
+  animation: round-menu-in 150ms var(--ease-out) both;
+}
+
+@keyframes round-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .numbers-pause-overlay {
+    animation: none;
+  }
 }
 
 [data-theme="light"] .numbers-pause-overlay {
-  background: rgba(246, 244, 238, 0.42);
+  background: rgba(246, 244, 238, 0.5);
 }
 
 .numbers-pause-overlay[hidden] {
@@ -4676,46 +4699,99 @@ kbd {
 
 .numbers-pause-card {
   width: min(320px, 100%);
-  padding: 24px 22px 18px;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 18px 16px 16px;
   border-radius: 22px;
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 8px;
+  gap: 4px;
   box-shadow: var(--shadow-md);
 }
 
 .numbers-pause-time {
-  margin: 0 0 10px;
-  font-size: 1.15rem;
+  margin: 2px 0 10px;
+  font-size: 0.98rem;
   font-weight: 700;
   color: var(--text-primary);
 }
 
-.numbers-pause-resume {
+.round-menu-actions {
   width: 100%;
-  height: 48px;
-  font-size: 0.98rem;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
-.numbers-pause-abandon {
-  margin-top: 8px;
-  padding: 8px 14px;
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: 0.78rem;
-  font-weight: 500;
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-  transition: color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+.round-menu-btn {
+  width: 100%;
+  min-height: 46px;
+  height: auto;
+  padding: 10px 14px;
+  border-radius: 14px;
+  font-size: 0.92rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
 }
 
-.numbers-pause-abandon:hover {
-  color: var(--danger);
-  background: var(--danger-bg);
+.round-menu-icon {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.round-menu-sep {
+  width: 100%;
+  height: 1px;
+  margin: 4px 0 2px;
+  background: var(--border);
+}
+
+.round-menu-finish-btn {
+  background: rgba(var(--accent-rgb), 0.14);
+  border: 1.5px solid color-mix(in srgb, var(--accent) 62%, transparent);
+  color: var(--text-primary);
+}
+
+.round-menu-finish-btn:hover:not(:disabled) {
+  background: rgba(var(--accent-rgb), 0.24);
+  border-color: var(--accent);
+}
+
+[data-theme="light"] .round-menu-finish-btn {
+  background: rgba(var(--accent-rgb), 0.11);
+  border-color: var(--accent);
+  color: var(--accent-deep);
+}
+
+[data-theme="light"] .round-menu-finish-btn:hover:not(:disabled) {
+  background: rgba(var(--accent-rgb), 0.19);
+}
+
+@media (max-height: 520px) {
+  .numbers-pause-overlay {
+    align-items: flex-start;
+    padding: 8px;
+  }
+  .numbers-pause-card {
+    padding: 12px 14px;
+  }
+  .numbers-pause-time {
+    margin: 2px 0 8px;
+    font-size: 0.88rem;
+  }
+  .round-menu-actions {
+    gap: 6px;
+  }
+  .round-menu-btn {
+    min-height: 44px;
+    padding: 8px 12px;
+    font-size: 0.86rem;
+  }
 }
 
 /* Main Cifras v2 Board */
@@ -5066,7 +5142,7 @@ kbd {
   display: flex;
   justify-content: center;
   width: 100%;
-  margin-top: 4px;
+  margin-top: 6px;
 }
 
 .numbers-finish-wrap[hidden] {
@@ -5076,8 +5152,34 @@ kbd {
 .numbers-finish-btn {
   width: 100%;
   max-width: 320px;
-  height: 46px;
+  min-height: 46px;
+  height: auto;
+  padding: 10px 16px;
   font-size: 0.92rem;
+  border-color: color-mix(in srgb, var(--accent) 68%, transparent);
+  background: rgba(var(--accent-rgb), 0.14);
+  color: var(--text-primary);
+}
+
+.numbers-finish-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: rgba(var(--accent-rgb), 0.24);
+}
+
+[data-theme="light"] .numbers-finish-btn {
+  border-color: var(--accent);
+  background: rgba(var(--accent-rgb), 0.11);
+  color: var(--accent-deep);
+}
+
+[data-theme="light"] .numbers-finish-btn:hover:not(:disabled) {
+  background: rgba(var(--accent-rgb), 0.19);
+}
+
+.numbers-finish-icon {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
 }
 
 .quick-chip:disabled,

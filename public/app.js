@@ -6,6 +6,8 @@ import {
   applyLiveTilesUndoClear,
   applyTargetBackspace,
   applyTargetDigit,
+  canExecuteRoundShortcut,
+  canShowNumbersQuickFinish,
   clearLettersDraftState,
   cloneLiveNumbersDraft,
   computeLettersInsertIndex,
@@ -15,17 +17,21 @@ import {
   createLiveNumbersDraft,
   createRoundClock,
   decideLiveEntryAction,
+  formatRoundMenuHeader,
+  getBestDerivedNumbersResult,
   getLiveDraftActiveSlot,
   getLiveDraftFilledCount,
   getLiveDraftRemainingDeck,
   getLiveTargetStatus,
   getRemainingDeckCounts,
+  getRoundMenuActions,
   goToEditLiveTiles,
   insertLetterTileIntoDraft,
   isCapicuaNumber,
   isInteractiveKeyTarget,
   isLettersResultMode,
   isLiveRoundClosed,
+  isRoundDefinitivelyFinished,
   moveLetterSlotInDraft,
   removeStepWithCascade,
   returnLetterSlotToRack,
@@ -151,6 +157,7 @@ const state = {
   exactReached: false,
   numbersAbandoned: false,
   numbersFinishedManually: false,
+  numbersCloseReason: null, // null | 'manual' | 'timeout' | 'exact'
   // Letters state
   letterTiles: [], // { id, char, used }
   wordSlots: [], // { tileId, char }
@@ -301,6 +308,8 @@ const dom = {
   numbersTimerTrack: document.getElementById('numbers-timer-track'),
   numbersTimerFill: document.getElementById('numbers-timer-fill'),
   btnNumbersPause: document.getElementById('btn-numbers-pause'),
+  btnPauseIconPause: document.getElementById('btn-pause-icon-pause'),
+  btnPauseIconOptions: document.getElementById('btn-pause-icon-options'),
   numbersTargetCapsule: document.getElementById('numbers-target-capsule'),
   numbersBestLeft: document.getElementById('numbers-best-left'),
   numbersBestLeftVal: document.getElementById('numbers-best-left-val'),
@@ -308,11 +317,18 @@ const dom = {
   numbersBestRightVal: document.getElementById('numbers-best-right-val'),
   numbersTargetVal: document.getElementById('numbers-target-val'),
   numbersPauseOverlay: document.getElementById('numbers-pause-overlay'),
+  numbersPauseTitle: document.getElementById('numbers-pause-title'),
   numbersPauseTime: document.getElementById('numbers-pause-time'),
   btnPauseResume: document.getElementById('btn-pause-resume'),
-  btnPauseAbandon: document.getElementById('btn-pause-abandon'),
+  btnPauseResumeLabel: document.getElementById('btn-pause-resume-label'),
+  btnPauseRestart: document.getElementById('btn-pause-restart'),
+  btnPauseNext: document.getElementById('btn-pause-next'),
+  btnPauseNextIconPath: document.getElementById('btn-pause-next-icon-path'),
+  btnPauseNextLabel: document.getElementById('btn-pause-next-label'),
+  btnPauseFinish: document.getElementById('btn-pause-finish'),
   numbersFinishWrap: document.getElementById('numbers-finish-wrap'),
   btnNumbersFinish: document.getElementById('btn-numbers-finish'),
+  btnNumbersFinishLabel: document.getElementById('btn-numbers-finish-label'),
 
   playArea: document.getElementById('play-area'),
   numbersOpsList: document.getElementById('numbers-ops-list'),
@@ -943,6 +959,25 @@ const UI_ICON_PATHS = {
 
 const lettersFinishGuard = createLettersFinishGuard(450);
 let submitPressFromPointer = false;
+let roundMenuGuardUntil = 0;
+let roundMenuOpener = null;
+let numbersQuickFinishCapture = null;
+
+function isRoundDefinitivelyFinishedNow() {
+  return isRoundDefinitivelyFinished({
+    discipline: state.discipline,
+    phase: state.phase,
+    timerEnabled: state.timerEnabled,
+    timeLeft: state.timeLeft,
+    exactReached: state.exactReached,
+    numbersCloseReason: state.numbersCloseReason,
+    numbersAbandoned: state.numbersAbandoned,
+    numbersFinishedManually: state.numbersFinishedManually,
+    lettersRevealed: state.lettersRevealed,
+    lettersChecking: state.lettersChecking,
+    lettersCloseReason: state.lettersCloseReason,
+  });
+}
 
 function isAnyModalDialogOpen() {
   return Boolean(
@@ -2430,7 +2465,7 @@ function celebrateIfMaxLetters(canonical, { isFinalResult = false } = {}) {
   return false;
 }
 
-async function announceLettersMaxOnTimeUp({ playFailAudio = false } = {}) {
+async function announceLettersMaxOnTimeUp({ playFailAudio = false, reason = 'timeout' } = {}) {
   if (state.discipline !== 'letters') return;
   const token = state.roundToken;
   if (!isDictionaryLoaded()) {
@@ -2448,7 +2483,7 @@ async function announceLettersMaxOnTimeUp({ playFailAudio = false } = {}) {
         title: 'No he podido comprobarla.',
         body: 'Comprueba tu conexión y vuelve a intentarlo.',
         retryLabel: 'Reintentar',
-        onRetry: () => announceLettersMaxOnTimeUp({ playFailAudio: false }),
+        onRetry: () => announceLettersMaxOnTimeUp({ playFailAudio: false, reason }),
       });
       syncPhaseUI();
       syncLettersUI();
@@ -2484,7 +2519,7 @@ async function announceLettersMaxOnTimeUp({ playFailAudio = false } = {}) {
     showPresenterVerdict({
       presenter: 'helena',
       variant: 'neutral',
-      title: 'Se acabó el tiempo.',
+      title: reason === 'manual' ? 'Ronda finalizada.' : 'Se acabó el tiempo.',
       body: 'No registraste ninguna palabra.',
       showSolveBtn: false,
     });
@@ -2600,42 +2635,55 @@ async function evaluateDeferredWord(wordToCheck, { playFailAudio = false } = {})
   syncLettersUI();
 }
 
-function evaluateClosedLettersRound({ reason, playAudio = true } = {}) {
+function evaluateClosedLettersRound({ reason, playAudio = true, fromPause = false } = {}) {
   if (state.discipline !== 'letters') return;
   if (!state.liveValidateWords && !state.lettersRevealed) {
     const currentRaw = state.wordSlots.map((s) => s.char).join('');
+    // En cierre desde el tablero (borrador vacío) solo cuenta lockedWord;
+    // en cierre desde pausa/opciones o vencimiento normal, prevalece lockedWord y si no hay, borrador >= 5
     const candidate =
-      reason === 'manual'
+      reason === 'manual' && !fromPause
         ? state.lockedWord
         : state.lockedWord || (currentRaw.length >= 5 ? currentRaw : '');
     if (candidate) {
       evaluateDeferredWord(candidate, { playFailAudio: playAudio });
     } else {
-      announceLettersMaxOnTimeUp({ playFailAudio: playAudio });
+      announceLettersMaxOnTimeUp({ playFailAudio: playAudio, reason });
     }
   } else {
-    announceLettersMaxOnTimeUp({ playFailAudio: playAudio });
+    announceLettersMaxOnTimeUp({ playFailAudio: playAudio, reason });
   }
 }
 
-function finishLettersRoundManually() {
-  if (state.phase !== 'playing' || state.discipline !== 'letters') return;
-  if (!state.timerEnabled) return;
+function finishLettersRoundManually({ fromPause = false } = {}) {
+  if (state.discipline !== 'letters') return;
+  if (!fromPause && state.phase !== 'playing') return;
+  if (fromPause && state.phase !== 'paused') return;
+  if (!fromPause && !state.timerEnabled) return;
   if (state.lettersCloseReason || state.lettersRevealed || state.lettersChecking) return;
-  if (isAnyModalDialogOpen() || isLetterDragActiveNow() || state.accentArmed) return;
+  if (isAnyModalDialogOpen()) return;
+  if (!fromPause && (isLetterDragActiveNow() || state.accentArmed)) return;
 
-  // Comprobar primero el vencimiento real: si el plazo ya pasó, gana el cierre natural
-  if (isClockExpiredNow()) return;
-
-  const action = getLettersPrimaryAction();
-  if (action.kind !== 'finish' || !action.enabled) return;
-
-  const res = state.clock.consumeEndManually(performance.now());
-  if (res.expired) {
-    finalizeRoundOnTimeUp({ playAudio: true });
-    return;
+  if (!fromPause) {
+    // En juego activo: comprobar primero el vencimiento real (si el plazo ya pasó, gana el cierre natural)
+    if (isClockExpiredNow()) return;
+    const action = getLettersPrimaryAction();
+    if (action.kind !== 'finish' || !action.enabled) return;
+    const res = state.clock.consumeEndManually(performance.now());
+    if (res.expired) {
+      finalizeRoundOnTimeUp({ playAudio: true });
+      return;
+    }
+    if (!res.ok) return;
+    state.remainingMs = res.remainingMs;
+    state.timeLeft = res.remainingMs <= 0 ? 0 : Math.ceil(res.remainingMs / 1000);
+  } else {
+    // Desde pausa / Opciones: usar el tiempo ya congelado sin reactivar ni comparar con un plazo suspendido
+    if (state.timerEnabled) {
+      state.clock.consumeEndManually(performance.now());
+    }
+    state.phase = 'playing';
   }
-  if (!res.ok) return;
 
   // Bloquear nuevas entradas y marcar cierre único antes del primer await
   clearTimeout(state.timerInterval);
@@ -2643,8 +2691,6 @@ function finishLettersRoundManually() {
   clearSubTickTimeouts();
   state.timerInterval = null;
   state.timerRunning = false;
-  state.remainingMs = res.remainingMs;
-  state.timeLeft = res.remainingMs <= 0 ? 0 : Math.ceil(res.remainingMs / 1000);
   state.lettersCloseReason = 'manual';
   lettersFinishGuard.reset();
   submitPressFromPointer = false;
@@ -2656,7 +2702,7 @@ function finishLettersRoundManually() {
 
   syncPhaseUI();
   syncLettersUI();
-  evaluateClosedLettersRound({ reason: 'manual', playAudio: true });
+  evaluateClosedLettersRound({ reason: 'manual', playAudio: !fromPause, fromPause });
 }
 
 function handleLettersSubmitActivation({ fromPointer = false } = {}) {
@@ -2940,6 +2986,7 @@ function isNumbersRoundFinished() {
   return (
     state.discipline === 'numbers' &&
     (state.exactReached ||
+      Boolean(state.numbersCloseReason) ||
       state.numbersAbandoned ||
       state.numbersFinishedManually ||
       (state.phase === 'playing' && state.timerEnabled && state.timeLeft === 0))
@@ -2948,6 +2995,7 @@ function isNumbersRoundFinished() {
 
 function loadBoard(target, numbers, { phase = 'playing', startTimer = true } = {}) {
   state.roundToken++;
+  clearTimeout(optimalRevealTimeout);
   hidePresenterVerdict();
   clearKbdBuffer();
   clearFeedback();
@@ -2962,6 +3010,8 @@ function loadBoard(target, numbers, { phase = 'playing', startTimer = true } = {
   state.exactReached = false;
   state.numbersAbandoned = false;
   state.numbersFinishedManually = false;
+  state.numbersCloseReason = null;
+  numbersQuickFinishCapture = null;
   state.tiles = numbers.map((val) => ({
     id: state.nextTileId++,
     value: val,
@@ -3129,43 +3179,56 @@ function syncPhaseUI() {
   dom.playArea.toggleAttribute('inert', isPaused);
   document.body.classList.toggle('is-scroll-locked', isPaused);
 
-  // Superposición de Pausa unificada (acotada al tablero; cabecera siempre operativa)
+  // Menú único de ronda (Pausa con reloj / Opciones sin reloj), acotado al tablero
   if (isPaused) {
-    dom.numbersPauseTime.textContent = state.timerEnabled
-      ? `${state.timeLeft}s restantes`
-      : 'Sin tiempo';
-    dom.btnPauseAbandon.hidden = isLetters;
+    const header = formatRoundMenuHeader({
+      timerEnabled: state.timerEnabled,
+      timeLeft: state.timeLeft,
+    });
+    const actions = getRoundMenuActions({
+      discipline: state.discipline,
+      mode: state.mode,
+      timerEnabled: state.timerEnabled,
+    });
+    if (dom.numbersPauseTitle) dom.numbersPauseTitle.textContent = header.title;
+    dom.numbersPauseTime.textContent = header.subtitle;
+    if (dom.btnPauseResumeLabel) dom.btnPauseResumeLabel.textContent = actions[0].label;
+    if (dom.btnPauseNextLabel) dom.btnPauseNextLabel.textContent = actions[2].label;
+    if (dom.btnPauseNextIconPath) {
+      dom.btnPauseNextIconPath.setAttribute(
+        'd',
+        UI_ICON_PATHS[actions[2].icon] || UI_ICON_PATHS.next
+      );
+    }
     showElement(dom.numbersPauseOverlay);
   } else {
     hideElement(dom.numbersPauseOverlay);
   }
 
-  // Bottom actions bar:
-  // - In Cifras: hidden during play/deal/pause; revealed with all 3 buttons when finished (0s, Exact, or Abandoned)
-  // - In Letras: always visible outside the main card with lower visual weight
+  // Cierre rápido en Cifras ("Plantarme con N") y barra inferior (#bottom-actions solo en resultados definitivos)
   const isDealing = state.phase === 'dealing';
-  const showInfiniteFinish =
-    !isLetters && !state.timerEnabled && state.phase === 'playing' && !numbersFinished;
-  dom.numbersFinishWrap.hidden = !showInfiniteFinish;
-  dom.bottomActions.hidden = !isLetters && !numbersFinished;
-  dom.btnSolve.disabled = isDealing;
-  dom.btnPrimaryRound.disabled = isDealing;
-  if (isLetters) {
-    const hasLetterActivity =
-      state.wordSlots.length > 0 ||
-      state.foundWords.length > 0 ||
-      Boolean(state.lockedWord) ||
-      Boolean(state.rejectedWord) ||
-      Boolean(state.lettersCloseReason) ||
-      (state.timerEnabled && state.timeLeft < getRoundSeconds());
-    dom.btnRoundReset.disabled = isDealing || !hasLetterActivity;
-  } else {
-    dom.btnRoundReset.disabled = isDealing;
+  const isFinished = isRoundDefinitivelyFinishedNow();
+  const bestDerived = !isLetters ? getBestDerivedNumbersResult(state.tiles, state.target) : null;
+  const showNumbersQuickFinish = canShowNumbersQuickFinish({
+    discipline: state.discipline,
+    phase: state.phase,
+    isFinished,
+    exactReached: state.exactReached,
+    bestDerived,
+  });
+  dom.numbersFinishWrap.hidden = !showNumbersQuickFinish;
+  if (showNumbersQuickFinish && dom.btnNumbersFinishLabel) {
+    dom.btnNumbersFinishLabel.textContent = `Plantarme con ${bestDerived.value}`;
   }
 
+  dom.bottomActions.hidden = !isFinished;
+  dom.bottomActions.toggleAttribute('inert', !isFinished);
+  dom.btnSolve.disabled = isDealing || !isFinished;
+  dom.btnPrimaryRound.disabled = isDealing || !isFinished;
+  dom.btnRoundReset.disabled = isDealing || !isFinished;
+
   // Bottom right button label & primary CTA emphasis when a Solo round finishes
-  const lettersFinished = isLettersRoundClosedNow();
-  const roundOverSolo = state.mode === 'solo' && (isLetters ? lettersFinished : numbersFinished);
+  const roundOverSolo = state.mode === 'solo' && isFinished;
   dom.btnPrimaryRound.classList.toggle('is-round-cta', roundOverSolo);
 
   if (state.mode === 'live') {
@@ -3174,7 +3237,7 @@ function syncPhaseUI() {
     dom.btnPrimaryRound.title = isLetters ? 'Editar letras del programa' : 'Editar cifras del programa';
   } else {
     if (dom.btnPrimaryRoundLabel) {
-      dom.btnPrimaryRoundLabel.textContent = isLetters ? 'Nueva' : (roundOverSolo ? 'Nueva ronda' : 'Nueva');
+      dom.btnPrimaryRoundLabel.textContent = 'Nueva';
     }
     if (dom.btnPrimaryRoundIconPath) dom.btnPrimaryRoundIconPath.setAttribute('d', UI_ICON_PATHS.next);
     dom.btnPrimaryRound.title = isLetters ? 'Nuevas letras (N)' : 'Nueva cifra (N)';
@@ -3196,8 +3259,7 @@ function handleCircleClick() {
   if (
     state.phase === 'dealing' ||
     state.phase === 'vowel-pick' ||
-    isNumbersRoundFinished() ||
-    isLettersRoundClosedNow()
+    isRoundDefinitivelyFinishedNow()
   ) {
     return;
   }
@@ -3208,7 +3270,16 @@ function handleCircleClick() {
       startTimer();
     }
     syncPhaseUI();
-    syncUI();
+    if (state.discipline === 'letters') syncLettersUI();
+    else syncUI();
+    const targetFocus =
+      roundMenuOpener && document.contains(roundMenuOpener)
+        ? roundMenuOpener
+        : dom.btnNumbersPause;
+    roundMenuOpener = null;
+    if (targetFocus && typeof targetFocus.focus === 'function' && !targetFocus.hidden && !targetFocus.disabled) {
+      targetFocus.focus({ preventScroll: true });
+    }
     return;
   }
 
@@ -3217,44 +3288,62 @@ function handleCircleClick() {
     return;
   }
 
+  roundMenuOpener = document.activeElement instanceof HTMLElement ? document.activeElement : dom.btnNumbersPause;
+  roundMenuGuardUntil = performance.now() + 280;
   stopTimer();
   cancelLetterGesture({ suppressClick: true });
   hideCapicuaPeek();
   state.phase = 'paused';
   syncPhaseUI();
-}
-
-function abandonNumbersRound() {
-  if (state.discipline !== 'numbers') return;
-  stopTimer();
-  hideCapicuaPeek();
-  state.numbersAbandoned = true;
-  state.phase = 'playing';
-  state.selectedA = null;
-  state.selectedOp = null;
-  clearFeedback();
-  renderNumbersOps();
-  showPresenterVerdict({
-    presenter: 'david',
-    variant: 'info',
-    title: 'Ronda abandonada',
-    body: 'Puedes consultar la solución, reiniciar estas cifras o sacar una tirada nueva.',
+  requestAnimationFrame(() => {
+    if (state.phase === 'paused') {
+      dom.btnPauseResume?.focus({ preventScroll: true });
+    }
   });
-  syncPhaseUI();
-  syncUI();
 }
 
-function finishInfiniteNumbersRound() {
-  if (state.discipline !== 'numbers' || state.timerEnabled || isNumbersRoundFinished()) return;
-  stopTimer();
+function finishNumbersRoundManually({ fromPause = false } = {}) {
+  if (state.discipline !== 'numbers') return;
+  if (!fromPause && state.phase !== 'playing') return;
+  if (fromPause && state.phase !== 'paused') return;
+  if (isNumbersRoundFinished()) return;
+
+  if (!fromPause) {
+    // En juego activo: comprobar primero el vencimiento real (si ya pasó el plazo, gana el cierre natural)
+    if (isClockExpiredNow()) return;
+    if (state.timerEnabled) {
+      const res = state.clock.consumeEndManually(performance.now());
+      if (res.expired) {
+        finalizeRoundOnTimeUp({ playAudio: true });
+        return;
+      }
+      if (!res.ok) return;
+      state.remainingMs = res.remainingMs;
+      state.timeLeft = res.remainingMs <= 0 ? 0 : Math.ceil(res.remainingMs / 1000);
+    }
+  } else {
+    // Desde pausa / Opciones: conservar tiempo congelado sin reactivar reloj
+    if (state.timerEnabled) {
+      state.clock.consumeEndManually(performance.now());
+    }
+    state.phase = 'playing';
+  }
+
+  clearTimeout(state.timerInterval);
+  clearInterval(state.timerInterval);
+  clearSubTickTimeouts();
+  state.timerInterval = null;
+  state.timerRunning = false;
   hideCapicuaPeek();
   state.numbersFinishedManually = true;
-  state.phase = 'playing';
+  state.numbersCloseReason = 'manual';
   state.selectedA = null;
   state.selectedOp = null;
+  numbersQuickFinishCapture = null;
+  state.lettersResultGuardUntil = performance.now() + 360;
   clearFeedback();
   renderNumbersOps();
-  celebrateOptimalApproximationOnTimeUp();
+  celebrateOptimalApproximationOnTimeUp({ reason: 'manual' });
   syncPhaseUI();
   syncUI();
 }
@@ -3373,6 +3462,8 @@ function executeOperation(aId, op, bId) {
 
   if (outcome.result === state.target && !state.exactReached) {
     state.exactReached = true;
+    state.numbersCloseReason = 'exact';
+    state.lettersResultGuardUntil = performance.now() + 360;
     stopTimer();
     const usedSec = getRoundSeconds() - state.timeLeft;
     showPresenterVerdict({
@@ -3460,6 +3551,8 @@ function resetCalculations() {
   clearFeedback();
   state.numbersAbandoned = false;
   state.numbersFinishedManually = false;
+  state.numbersCloseReason = null;
+  numbersQuickFinishCapture = null;
   state.exactReached = false;
   state.phase = 'playing';
   state.steps = [];
@@ -3552,28 +3645,30 @@ function updateBestStatus() {
     return;
   }
 
-  const derived = state.tiles.filter((t) => t.isDerived);
-  if (derived.length === 0) {
+  const bestRes = getBestDerivedNumbersResult(state.tiles, state.target);
+  const isFinished = isRoundDefinitivelyFinishedNow();
+  const showQuickFinish = canShowNumbersQuickFinish({
+    discipline: state.discipline,
+    phase: state.phase,
+    isFinished,
+    exactReached: state.exactReached,
+    bestDerived: bestRes,
+  });
+  dom.numbersFinishWrap.hidden = !showQuickFinish;
+
+  if (!bestRes) {
     dom.numbersBestLeft.classList.remove('is-visible');
     dom.numbersBestRight.classList.remove('is-visible');
     dom.numbersBestLeftVal.textContent = '';
     dom.numbersBestRightVal.textContent = '';
     dom.numbersTargetCapsule.classList.remove('is-exact', 'is-close');
-    dom.btnNumbersFinish.textContent = 'Terminar ronda';
     return;
   }
 
-  let best = derived[0].value;
-  let bestDiff = Math.abs(best - state.target);
-  for (const t of derived) {
-    const d = Math.abs(t.value - state.target);
-    if (d < bestDiff) {
-      bestDiff = d;
-      best = t.value;
-    }
+  const { value: best, diff: bestDiff } = bestRes;
+  if (showQuickFinish && dom.btnNumbersFinishLabel) {
+    dom.btnNumbersFinishLabel.textContent = `Plantarme con ${best}`;
   }
-
-  dom.btnNumbersFinish.textContent = `Plantarme con ${best}`;
 
   dom.numbersTargetCapsule.classList.toggle('is-exact', bestDiff === 0);
   dom.numbersTargetCapsule.classList.toggle('is-close', bestDiff > 0 && bestDiff <= 10);
@@ -3629,41 +3724,40 @@ function updateTimerVisual() {
 
   const lettersResultMode = getLettersResultModeNow();
   const lettersClosedManually = isLetters && state.lettersCloseReason === 'manual';
+  const numbersClosedManually = !isLetters && state.numbersCloseReason === 'manual';
+  const isFinished = isRoundDefinitivelyFinishedNow();
+  const isDealing = state.phase === 'dealing';
+
   dom.numbersHero.hidden = lettersClosedManually;
   dom.numbersTimerFill.style.transform = `scaleX(${ratio})`;
   dom.numbersTimerFill.classList.remove('is-warning', 'is-urgent', 'is-exact', 'is-paused');
-  dom.numbersTimerTrack.hidden = !state.timerEnabled || lettersClosedManually;
-  dom.btnNumbersPause.hidden = !state.timerEnabled || lettersResultMode || lettersClosedManually;
+  dom.numbersTimerTrack.hidden = !state.timerEnabled || lettersClosedManually || numbersClosedManually;
+  dom.btnNumbersPause.hidden = isFinished || isDealing || lettersResultMode || lettersClosedManually;
 
-  const isFinished = isLetters
-    ? state.phase === 'dealing' ||
-      Boolean(state.lettersCloseReason) ||
-      state.lettersRevealed ||
-      (state.timerEnabled && state.timeLeft === 0)
-    : state.phase === 'dealing' ||
-      state.exactReached ||
-      state.numbersAbandoned ||
-      state.numbersFinishedManually ||
-      (state.timerEnabled && state.timeLeft === 0);
+  if (dom.btnPauseIconPause) dom.btnPauseIconPause.hidden = !state.timerEnabled;
+  if (dom.btnPauseIconOptions) dom.btnPauseIconOptions.hidden = state.timerEnabled;
 
-  dom.btnNumbersPause.disabled = isFinished;
-  dom.btnNumbersPause.setAttribute(
-    'aria-label',
-    state.phase === 'paused' ? 'Reanudar partida' : 'Pausar partida'
-  );
+  dom.btnNumbersPause.disabled = isFinished || isDealing;
+  if (!state.timerEnabled) {
+    dom.btnNumbersPause.setAttribute('aria-label', 'Opciones de ronda');
+    dom.btnNumbersPause.title = 'Opciones de ronda (Espacio)';
+  } else {
+    dom.btnNumbersPause.setAttribute(
+      'aria-label',
+      state.phase === 'paused' ? 'Reanudar partida' : 'Pausar partida'
+    );
+    dom.btnNumbersPause.title = state.phase === 'paused' ? 'Reanudar (Espacio)' : 'Pausar (Espacio)';
+  }
 
   if (!isLetters && state.exactReached) {
     dom.numbersTimerLabel.textContent = '¡Exacto!';
     dom.numbersTimerFill.style.transform = 'scaleX(1)';
     dom.numbersTimerFill.classList.add('is-exact');
-  } else if (!isLetters && state.numbersAbandoned) {
-    dom.numbersTimerLabel.textContent = 'Abandonada';
-    dom.numbersTimerFill.classList.add('is-paused');
-  } else if (!isLetters && state.numbersFinishedManually) {
-    dom.numbersTimerLabel.textContent = 'Ronda terminada';
+  } else if (!isLetters && (state.numbersCloseReason === 'manual' || state.numbersFinishedManually || state.numbersAbandoned)) {
+    dom.numbersTimerLabel.textContent = 'Ronda finalizada';
     dom.numbersTimerFill.classList.add('is-paused');
   } else if (!state.timerEnabled) {
-    dom.numbersTimerLabel.textContent = isLetters ? 'Sin tiempo' : '∞ Tiempo infinito';
+    dom.numbersTimerLabel.textContent = 'Sin tiempo';
   } else if (state.phase === 'paused') {
     dom.numbersTimerLabel.textContent = `Pausa · ${state.timeLeft}s`;
     dom.numbersTimerFill.classList.add('is-paused');
@@ -3681,45 +3775,40 @@ function updateTimerVisual() {
   }
 }
 
-function celebrateOptimalApproximationOnTimeUp() {
+function celebrateOptimalApproximationOnTimeUp({ reason = 'timeout' } = {}) {
   if (state.discipline !== 'numbers' || state.exactReached) return;
   const baseNumbers = state.tiles.filter((t) => !t.isDerived).map((t) => t.value);
   if (baseNumbers.length === 0) return;
 
   const sol = solveNumbers(baseNumbers, state.target);
-  const derived = state.tiles.filter((t) => t.isDerived);
+  const userBestRes = getBestDerivedNumbersResult(state.tiles, state.target);
 
-  if (derived.length === 0) {
+  if (!userBestRes) {
     showPresenterVerdict({
       presenter: 'david',
-      variant: 'warn',
-      title: state.timerEnabled ? '¡Tiempo agotado!' : 'Ronda terminada',
+      variant: reason === 'manual' ? 'info' : 'warn',
+      title: reason === 'manual' ? 'Ronda finalizada' : '¡Tiempo agotado!',
       body: sol.exact
         ? `Se podía llegar al ${state.target} exacto.`
-        : sol.exhaustive
-          ? `No había exacto; lo más cerca era ${sol.bestValue} (a ${sol.diff}).`
-          : `Mejor aproximación encontrada (búsqueda acotada): ${sol.bestValue} (a ${sol.diff}).`,
-      showSolveBtn: true,
-      solveLabel: 'Ver solución →',
+        : 'No llegaste a hacer ninguna operación. Pulsa Solución si quieres ver cómo resolverla.',
+      showSolveBtn: false,
     });
     return;
   }
 
-  let userBest = derived[0].value;
-  let userBestDiff = Math.abs(userBest - state.target);
-  for (const t of derived) {
-    const d = Math.abs(t.value - state.target);
-    if (d < userBestDiff) {
-      userBestDiff = d;
-      userBest = t.value;
-    }
-  }
+  const { value: userBest, diff: userBestDiff } = userBestRes;
 
   if (!sol.exact && sol.exhaustive && userBestDiff === sol.diff) {
     const targetSnapshot = state.target;
+    const roundTokenSnapshot = state.roundToken;
     clearTimeout(optimalRevealTimeout);
     optimalRevealTimeout = setTimeout(() => {
-      if (state.discipline !== 'numbers' || state.target !== targetSnapshot || state.phase !== 'playing') {
+      if (
+        state.discipline !== 'numbers' ||
+        state.target !== targetSnapshot ||
+        state.roundToken !== roundTokenSnapshot ||
+        state.phase !== 'playing'
+      ) {
         return;
       }
       showPresenterVerdict({
@@ -3727,8 +3816,7 @@ function celebrateOptimalApproximationOnTimeUp() {
         variant: 'celebrate',
         title: '¡Aproximación óptima!',
         body: `Con ${userBest} (a ${userBestDiff}) has tocado techo: no había forma de llegar al ${state.target}.`,
-        showSolveBtn: true,
-        solveLabel: 'Ver desarrollo →',
+        showSolveBtn: false,
       });
       playFanfare();
       launchConfetti();
@@ -3745,8 +3833,7 @@ function celebrateOptimalApproximationOnTimeUp() {
           ? `¡Muy cerca con ${userBest} (a ${userBestDiff})!`
           : `Te has quedado en ${userBest} (a ${userBestDiff})`,
       body: `Buena aproximación, aunque sí se podía llegar al ${state.target} exacto.`,
-      showSolveBtn: true,
-      solveLabel: 'Ver cómo llegar →',
+      showSolveBtn: false,
     });
   } else {
     showPresenterVerdict({
@@ -3754,10 +3841,9 @@ function celebrateOptimalApproximationOnTimeUp() {
       variant: 'info',
       title: `Te has quedado en ${userBest} (a ${userBestDiff})`,
       body: sol.exhaustive
-        ? `No había exacto, pero se podía apurar hasta ${sol.bestValue} (a ${sol.diff}).`
-        : `Búsqueda acotada: encontramos ${sol.bestValue} (a ${sol.diff}).`,
-      showSolveBtn: true,
-      solveLabel: 'Ver mejor aproximación →',
+        ? 'No había exacto, pero se podía apurar un poco más.'
+        : 'Buen intento. Pulsa Solución para ver la mejor aproximación encontrada.',
+      showSolveBtn: false,
     });
   }
 }
@@ -3804,8 +3890,10 @@ function finalizeRoundOnTimeUp({ playAudio = true } = {}) {
     syncLettersUI();
     evaluateClosedLettersRound({ reason: 'timeout', playAudio });
   } else if (state.discipline === 'numbers' && !state.exactReached) {
+    state.numbersCloseReason = 'timeout';
+    state.lettersResultGuardUntil = performance.now() + 360;
     renderNumbersOps();
-    celebrateOptimalApproximationOnTimeUp();
+    celebrateOptimalApproximationOnTimeUp({ reason: 'timeout' });
     syncPhaseUI();
     syncUI();
   }
@@ -3930,6 +4018,9 @@ function captureSession(discipline, mode) {
     } else if (
       savedPhase === 'playing' &&
       !state.exactReached &&
+      !state.numbersCloseReason &&
+      !state.numbersFinishedManually &&
+      !state.numbersAbandoned &&
       !state.lettersCloseReason &&
       !state.lettersRevealed &&
       state.timeLeft > 0
@@ -3950,6 +4041,7 @@ function captureSession(discipline, mode) {
     exactReached: state.exactReached,
     numbersAbandoned: state.numbersAbandoned,
     numbersFinishedManually: state.numbersFinishedManually,
+    numbersCloseReason: state.numbersCloseReason,
     letterTiles: state.letterTiles.map((t) => ({ ...t })),
     wordSlots: state.wordSlots.map((s) => ({ ...s })),
     foundWords: state.foundWords.map((w) => ({ ...w })),
@@ -3982,6 +4074,8 @@ function restoreSession(snap) {
   state.exactReached = snap.exactReached;
   state.numbersAbandoned = Boolean(snap.numbersAbandoned);
   state.numbersFinishedManually = Boolean(snap.numbersFinishedManually);
+  state.numbersCloseReason = snap.numbersCloseReason || null;
+  numbersQuickFinishCapture = null;
   state.letterTiles = (snap.letterTiles || []).map((t) => ({ ...t }));
   state.wordSlots = (snap.wordSlots || []).map((s) => ({ ...s }));
   state.letterUndoDraft = null;
@@ -4551,7 +4645,7 @@ function handleLiveSetupPaste(e) {
    ========================================================================== */
 
 async function openSolverModal() {
-  if (state.phase === 'welcome' || state.phase === 'live-setup') return;
+  if (!isRoundDefinitivelyFinishedNow()) return;
 
   if (state.discipline === 'letters') {
     const rack = state.letterTiles.map((t) => t.char);
@@ -4574,8 +4668,7 @@ async function openSolverModal() {
       token !== state.roundToken ||
       reqToken !== state.solverRequestToken ||
       state.discipline !== 'letters' ||
-      state.phase === 'welcome' ||
-      state.phase === 'live-setup'
+      !isRoundDefinitivelyFinishedNow()
     ) {
       return;
     }
@@ -4749,9 +4842,34 @@ function handleGlobalKeydown(e) {
   }
 
   if (state.phase === 'paused') {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      handleCircleClick();
+      return;
+    }
     if (shouldGlobalPauseResumeKey({ key: e.key, ...targetInfo, hasOpenDialog })) {
       e.preventDefault();
       handleCircleClick();
+      return;
+    }
+    const pausedShortcut = canExecuteRoundShortcut({
+      key: e.key,
+      discipline: state.discipline,
+      mode: state.mode,
+      phase: 'paused',
+      isFinished: false,
+      hasOpenDialog,
+      interactiveTarget,
+    });
+    if (pausedShortcut.allow) {
+      e.preventDefault();
+      if (pausedShortcut.action === 'restart') {
+        state.phase = 'playing';
+        resetCurrentRound();
+      } else if (pausedShortcut.action === 'next') {
+        state.phase = 'playing';
+        startReadyCountdown();
+      }
     }
     return;
   }
@@ -4875,16 +4993,24 @@ function handleGlobalKeydown(e) {
     return;
   }
 
-  const lower = key.toLowerCase();
-  if (lower === 'r') {
+  const shortcut = canExecuteRoundShortcut({
+    key,
+    discipline: state.discipline,
+    mode: state.mode,
+    phase: state.phase,
+    isFinished: isRoundDefinitivelyFinishedNow(),
+    hasOpenDialog,
+    interactiveTarget,
+  });
+  if (shortcut.allow) {
     e.preventDefault();
-    resetCurrentRound();
-  } else if (lower === 'n' && state.mode === 'solo') {
-    e.preventDefault();
-    startReadyCountdown();
-  } else if (lower === 's') {
-    e.preventDefault();
-    openSolverModal();
+    if (shortcut.action === 'solve') {
+      openSolverModal();
+    } else if (shortcut.action === 'restart') {
+      resetCurrentRound();
+    } else if (shortcut.action === 'next') {
+      startReadyCountdown();
+    }
   } else if (key === '?') {
     e.preventDefault();
     openModalDialog(dom.helpDialog, dom.btnHelp);
@@ -5104,7 +5230,10 @@ function bindEvents() {
     switchContext(state.discipline, 'live');
   });
 
-  dom.btnSolve.addEventListener('click', openSolverModal);
+  dom.btnSolve.addEventListener('click', () => {
+    if (performance.now() < state.lettersResultGuardUntil) return;
+    openSolverModal();
+  });
   dom.btnRoundReset.addEventListener('click', () => {
     if (performance.now() < state.lettersResultGuardUntil) return;
     resetCurrentRound();
@@ -5292,11 +5421,52 @@ function bindEvents() {
     handleCircleClick();
   });
   dom.btnPauseResume.addEventListener('click', () => {
+    if (performance.now() < roundMenuGuardUntil) return;
     ensureAudio();
     handleCircleClick();
   });
-  dom.btnPauseAbandon.addEventListener('click', abandonNumbersRound);
-  dom.btnNumbersFinish.addEventListener('click', finishInfiniteNumbersRound);
+  dom.btnPauseRestart.addEventListener('click', () => {
+    if (performance.now() < roundMenuGuardUntil) return;
+    state.phase = 'playing';
+    resetCurrentRound();
+  });
+  dom.btnPauseNext.addEventListener('click', () => {
+    if (performance.now() < roundMenuGuardUntil) return;
+    state.phase = 'playing';
+    scrollToTopSmooth();
+    if (state.mode === 'live') {
+      openLiveSetup(true, { fromActiveEdit: state.discipline === 'numbers' });
+    } else {
+      startReadyCountdown();
+    }
+  });
+  dom.btnPauseFinish.addEventListener('click', () => {
+    if (performance.now() < roundMenuGuardUntil) return;
+    if (state.discipline === 'letters') {
+      finishLettersRoundManually({ fromPause: true });
+    } else {
+      finishNumbersRoundManually({ fromPause: true });
+    }
+  });
+  dom.btnNumbersFinish.addEventListener('pointerdown', () => {
+    const best = getBestDerivedNumbersResult(state.tiles, state.target);
+    numbersQuickFinishCapture = best
+      ? { value: best.value, roundToken: state.roundToken }
+      : null;
+  });
+  dom.btnNumbersFinish.addEventListener('pointercancel', () => {
+    numbersQuickFinishCapture = null;
+  });
+  dom.btnNumbersFinish.addEventListener('click', () => {
+    const cap = numbersQuickFinishCapture;
+    numbersQuickFinishCapture = null;
+    const currentBest = getBestDerivedNumbersResult(state.tiles, state.target);
+    if (!currentBest || currentBest.exact) return;
+    if (cap && (cap.roundToken !== state.roundToken || cap.value !== currentBest.value)) {
+      return;
+    }
+    finishNumbersRoundManually({ fromPause: false });
+  });
   dom.btnActiveCancel.addEventListener('click', () => {
     state.selectedA = null;
     state.selectedOp = null;

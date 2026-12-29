@@ -366,9 +366,14 @@
               </div>
             </div>
             <button type="button" id="btn-numbers-pause" class="numbers-pause-btn" aria-label="Pausar partida" title="Pausar (Espacio)">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <svg id="btn-pause-icon-pause" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <rect x="6" y="5" width="4.5" height="14" rx="1.5"/>
                 <rect x="13.5" y="5" width="4.5" height="14" rx="1.5"/>
+              </svg>
+              <svg id="btn-pause-icon-options" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden>
+                <circle cx="5" cy="12" r="2"/>
+                <circle cx="12" cy="12" r="2"/>
+                <circle cx="19" cy="12" r="2"/>
               </svg>
             </button>
           </div>
@@ -408,17 +413,38 @@
 
     <!-- Contenedor del tablero + superposición de pausa acotada al área de juego (nunca cubre .topbar) -->
     <div class="play-stage-wrap">
-      <!-- Superposición de Pausa de Cifras (hermana de #play-area, nunca descendiente del tablero inert) -->
-      <div id="numbers-pause-overlay" class="numbers-pause-overlay" role="dialog" aria-modal="false" aria-label="Partida en pausa" hidden>
+      <!-- Menú único de ronda (Pausa con reloj / Opciones sin reloj), acotado al área de juego -->
+      <div id="numbers-pause-overlay" class="numbers-pause-overlay" role="dialog" aria-modal="false" aria-labelledby="numbers-pause-title" hidden>
         <div class="card numbers-pause-card">
-          <span class="section-eyebrow">En pausa</span>
-          <p id="numbers-pause-time" class="numbers-pause-time">45s restantes</p>
-          <button type="button" id="btn-pause-resume" class="btn btn-primary numbers-pause-resume">
-            Reanudar
-          </button>
-          <button type="button" id="btn-pause-abandon" class="numbers-pause-abandon">
-            Abandonar ronda
-          </button>
+          <span id="numbers-pause-title" class="section-eyebrow">En pausa</span>
+          <p id="numbers-pause-time" class="numbers-pause-time">45 segundos restantes</p>
+          <div class="round-menu-actions">
+            <button type="button" id="btn-pause-resume" class="btn btn-primary round-menu-btn">
+              <svg class="round-menu-icon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M7 5.25C7 4.44 7.89 3.94 8.58 4.37L19.12 11.12C19.75 11.52 19.75 12.48 19.12 12.88L8.58 19.63C7.89 20.06 7 19.56 7 18.75V5.25Z"/>
+              </svg>
+              <span id="btn-pause-resume-label">Reanudar</span>
+            </button>
+            <button type="button" id="btn-pause-restart" class="btn btn-outline-accent round-menu-btn">
+              <svg class="round-menu-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 5V11H9M3 11A9 9 0 1 1 5 18"/>
+              </svg>
+              <span>Reiniciar ronda</span>
+            </button>
+            <button type="button" id="btn-pause-next" class="btn btn-outline-accent round-menu-btn">
+              <svg class="round-menu-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path id="btn-pause-next-icon-path" d="M3 12H21M14 5L21 12L14 19"/>
+              </svg>
+              <span id="btn-pause-next-label">Nueva ronda</span>
+            </button>
+            <div class="round-menu-sep" aria-hidden="true"></div>
+            <button type="button" id="btn-pause-finish" class="btn round-menu-btn round-menu-finish-btn">
+              <svg class="round-menu-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 21V4M5 4H18L15.5 9L18 14H5"/>
+              </svg>
+              <span>Finalizar ronda</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -558,15 +584,18 @@
         </div>
       </section>
 
-      <!-- Botón de cierre en modo Tiempo infinito (solo Cifras sin reloj) -->
+      <!-- Cierre rápido en Cifras (Práctica y Directo, con o sin reloj, solo tras 1+ operación completa sin exacto) -->
       <div id="numbers-finish-wrap" class="numbers-finish-wrap" hidden>
-        <button type="button" id="btn-numbers-finish" class="btn btn-outline-accent is-primary-outline numbers-finish-btn">
-          Terminar ronda
+        <button type="button" id="btn-numbers-finish" class="btn btn-outline-accent numbers-finish-btn">
+          <svg class="numbers-finish-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 21V4M5 4H18L15.5 9L18 14H5"/>
+          </svg>
+          <span id="btn-numbers-finish-label">Plantarme</span>
         </button>
       </div>
 
-      <!-- Barra inferior simétrica en ambos juegos: Solución · Reiniciar · Nueva/Editar -->
-      <div id="bottom-actions" class="bottom-actions is-triple">
+      <!-- Barra inferior simétrica solo en resultados: Solución · Reiniciar · Nueva/Editar -->
+      <div id="bottom-actions" class="bottom-actions is-triple" hidden inert>
         <button type="button" id="btn-solve" class="btn btn-outline-accent" title="Ver solución (S)">
           <svg class="bottom-action-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M2 12Q12 -3 22 12Q12 27 2 12ZM15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12"/>
