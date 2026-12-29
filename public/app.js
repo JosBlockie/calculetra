@@ -4959,8 +4959,8 @@ function handleGlobalKeydown(e) {
 
   const key = e.key;
 
-  // Keyboard support for Letters discipline
-  if (state.discipline === 'letters') {
+  // Keyboard support for Letters discipline (solo mientras la ronda sigue abierta)
+  if (state.discipline === 'letters' && !isRoundDefinitivelyFinishedNow()) {
     if (key === 'Backspace') {
       e.preventDefault();
       if (!e.repeat) removeLastLetter();
