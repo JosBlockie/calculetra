@@ -13,6 +13,7 @@ import {
   computeLettersInsertIndex,
   computeLettersPrimaryAction,
   computeNumbersOp,
+  createGameAudioController,
   createLettersFinishGuard,
   createLiveNumbersDraft,
   createRoundClock,
@@ -401,67 +402,29 @@ const dom = {
    Zero-Latency Web Audio SFX Engine (AudioContext + Pre-built AudioBuffers)
    ========================================================================== */
 
-let audioCtx = null;
-const bufferCache = new Map();
-let previewNodes = [];
-let audioIdleTimer = null;
-
-function applyTransientAudioSession() {
-  if (typeof navigator === 'undefined' || !navigator.audioSession) return;
-  try {
-    if (navigator.audioSession.type !== 'transient') {
-      navigator.audioSession.type = 'transient';
-    }
-  } catch {
-    // Ignore on browsers without navigator.audioSession
-  }
-}
-
-applyTransientAudioSession();
-
-function scheduleAudioIdleSuspend(afterSec = 1.4) {
-  clearTimeout(audioIdleTimer);
-  audioIdleTimer = setTimeout(() => {
-    if (audioCtx && audioCtx.state === 'running') {
-      audioCtx.suspend().catch(() => {});
-    }
-  }, Math.max(800, Math.round(afterSec * 1000)));
-}
+const gameAudio = createGameAudioController({
+  createContext: () => {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    return AudioCtx ? new AudioCtx() : null;
+  },
+  getAudioSession: () =>
+    typeof navigator !== 'undefined' ? navigator.audioSession || null : null,
+  isSoundEnabled: () => Boolean(state.soundEnabled),
+  isPageVisible: () => isPageCurrentlyVisible(),
+  isRoundActive: () =>
+    state.phase === 'dealing' ||
+    (state.phase === 'playing' &&
+      !isRoundDefinitivelyFinishedNow() &&
+      state.timerEnabled &&
+      state.timerRunning),
+});
 
 function getAudioSampleRate() {
-  return audioCtx?.sampleRate || 44100;
+  return gameAudio.getSampleRate();
 }
 
-function ensureAudio(force = false) {
-  if (!state.soundEnabled && !force) return null;
-  applyTransientAudioSession();
-
-  try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return null;
-
-    if (!audioCtx || audioCtx.state === 'closed') {
-      audioCtx = new AudioCtx();
-    }
-
-    if (audioCtx.state === 'suspended' || audioCtx.state === 'interrupted') {
-      audioCtx.resume().catch(() => {});
-    }
-
-    // Play a 1-sample silent buffer once to fully unlock WebKit hardware audio graph
-    if (!audioCtx._unlocked) {
-      const silent = audioCtx.createBuffer(1, 1, audioCtx.sampleRate);
-      const src = audioCtx.createBufferSource();
-      src.buffer = silent;
-      src.connect(audioCtx.destination);
-      src.start(0);
-      audioCtx._unlocked = true;
-    }
-
-    return audioCtx;
-  } catch {
-    return null;
-  }
+function ensureAudio() {
+  return gameAudio.unlockFromGesture();
 }
 
 function synthTone({ duration, freqStart, freqEnd = freqStart, wave = 'sine', volume = 0.35, attack = 0.005 }) {
@@ -506,38 +469,17 @@ function mixSegments(totalDuration, segments) {
   return out;
 }
 
-function getAudioBuffer(ctx, key, builder) {
-  const fullKey = `${ctx.sampleRate}:${key}`;
-  if (!bufferCache.has(fullKey)) {
-    const samples = builder();
-    const buf = ctx.createBuffer(1, samples.length, ctx.sampleRate);
-    buf.copyToChannel(samples, 0);
-    bufferCache.set(fullKey, buf);
-  }
-  return bufferCache.get(fullKey);
-}
-
-function playSfx(key, builder, { force = false, delaySec = 0 } = {}) {
-  if (!state.soundEnabled && !force) return null;
-  const ctx = ensureAudio(force);
-  if (!ctx) return null;
-  try {
-    if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
-      ctx.resume().catch(() => {});
-    }
-    const buf = getAudioBuffer(ctx, key, builder);
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    const gain = ctx.createGain();
-    gain.gain.value = 0.85;
-    src.connect(gain);
-    gain.connect(ctx.destination);
-    src.start(delaySec > 0 ? ctx.currentTime + delaySec : 0);
-    scheduleAudioIdleSuspend(delaySec + buf.duration + 1.2);
-    return src;
-  } catch {
-    return null;
-  }
+function playSfx(
+  key,
+  builder,
+  { delaySec = 0, tag = 'round', fromUserGesture = false } = {}
+) {
+  return gameAudio.play(key, () => builder(), {
+    delaySec,
+    tag,
+    roundToken: state.roundToken,
+    fromUserGesture,
+  });
 }
 
 function buildTickSegments(profile, isTic, baseDelay = 0) {
@@ -633,7 +575,7 @@ function preloadAudioAssets() {
 }
 
 function stopTrack() {
-  stopSoundPreview();
+  gameAudio.cancelRoundSounds({ keepResult: false });
 }
 
 function playDealPop(index, total) {
@@ -677,9 +619,8 @@ function playGoChime() {
   );
 }
 
-function playUiTap(kind = 'tile', { force = false } = {}) {
-  if (!state.soundEnabled && !force) return;
-  if (!state.uiSoundsEnabled && !force) return;
+function playUiTap(kind = 'tile') {
+  if (!state.soundEnabled || !state.uiSoundsEnabled) return;
   if (kind === 'op') {
     playSfx(
       'ui:op',
@@ -692,7 +633,7 @@ function playUiTap(kind = 'tile', { force = false } = {}) {
           volume: 0.18,
           attack: 0.002,
         }),
-      { force }
+      { tag: 'ui', fromUserGesture: true }
     );
     return;
   }
@@ -708,7 +649,7 @@ function playUiTap(kind = 'tile', { force = false } = {}) {
           volume: 0.16,
           attack: 0.002,
         }),
-      { force }
+      { tag: 'ui', fromUserGesture: true }
     );
     return;
   }
@@ -723,30 +664,27 @@ function playUiTap(kind = 'tile', { force = false } = {}) {
         volume: 0.2,
         attack: 0.002,
       }),
-    { force }
+    { tag: 'ui', fromUserGesture: true }
   );
 }
 
-function playTick(secondsLeft, profileOverride = null, force = false, ticOverride = null) {
+function playTick(secondsLeft, profileOverride = null, _force = false, ticOverride = null) {
+  if (!state.soundEnabled) return;
   const profile = profileOverride || state.soundProfile;
   const isTic = ticOverride !== null ? ticOverride : secondsLeft % 2 === 0;
   const key = `tick:${profile}:${isTic ? 1 : 0}`;
-  playSfx(key, () => mixSegments(0.095, buildTickSegments(profile, isTic, 0)), { force });
+  playSfx(key, () => mixSegments(0.095, buildTickSegments(profile, isTic, 0)), {
+    tag: 'round',
+  });
 }
 
 function stopSoundPreview() {
-  for (const node of previewNodes) {
-    try {
-      node.stop();
-    } catch {
-      // Ignore already stopped
-    }
-  }
-  previewNodes = [];
+  gameAudio.stopPreviewSounds();
 }
 
 function previewSoundProfile(profile) {
   stopSoundPreview();
+  if (!state.soundEnabled) return;
   // 3-stage ramp demo: normal (1000ms) -> double (500ms) -> quadruple (250ms) -> FIN
   const events = [
     { delay: 0.0, isTic: true },
@@ -762,27 +700,36 @@ function previewSoundProfile(profile) {
     { delay: 5.0, timeup: true },
   ];
   for (const ev of events) {
-    const node = ev.timeup
-      ? playSfx('timeup', () => synthTone(buildTimeUpSegment(0)), { force: true, delaySec: ev.delay })
-      : playSfx(
-          `tick:${profile}:${ev.isTic ? 1 : 0}`,
-          () => mixSegments(0.095, buildTickSegments(profile, ev.isTic, 0)),
-          { force: true, delaySec: ev.delay }
-        );
-    if (node) previewNodes.push(node);
+    if (ev.timeup) {
+      playSfx('timeup', () => synthTone(buildTimeUpSegment(0)), {
+        delaySec: ev.delay,
+        tag: 'preview',
+        fromUserGesture: true,
+      });
+    } else {
+      playSfx(
+        `tick:${profile}:${ev.isTic ? 1 : 0}`,
+        () => mixSegments(0.095, buildTickSegments(profile, ev.isTic, 0)),
+        {
+          delaySec: ev.delay,
+          tag: 'preview',
+          fromUserGesture: true,
+        }
+      );
+    }
   }
 }
 
-function playTimeUp(force = false) {
-  playSfx('timeup', () => synthTone(buildTimeUpSegment(0)), { force });
+function playTimeUp() {
+  playSfx('timeup', () => synthTone(buildTimeUpSegment(0)), { tag: 'result' });
 }
 
 function playExactChime() {
-  playSfx('exact', buildExactSamples);
+  playSfx('exact', buildExactSamples, { tag: 'result' });
 }
 
 function playFanfare() {
-  playSfx('fanfare', buildFanfareSamples);
+  playSfx('fanfare', buildFanfareSamples, { tag: 'result' });
 }
 
 function syncSoundUI() {
@@ -797,10 +744,12 @@ function toggleSound() {
   localStorage.setItem('calc-cifras-sound', String(state.soundEnabled));
   syncSoundUI();
   if (!state.soundEnabled) {
-    stopSoundPreview();
+    clearSubTickTimeouts();
+    gameAudio.stopAllAndSuspend();
     return;
   }
-  playTick(10);
+  // Volver a activar solo desbloquea y habilita sonidos futuros sin reproducir ruido inmediato
+  ensureAudio();
 }
 
 /* ==========================================================================
@@ -1560,6 +1509,7 @@ function prepareWelcomeLettersBoard() {
 }
 
 function startSoloLettersRound(vowelOverride = null) {
+  ensureAudio();
   cancelCountdown({ stopAudio: false });
   ensureLettersDictionary();
   const letters = drawTenLetters(vowelOverride ?? state.vowelCount);
@@ -1621,6 +1571,9 @@ function ensureLettersDictionary() {
 
 function loadLettersBoard(letters, { phase = 'playing', startTimer = true } = {}) {
   state.roundToken++;
+  if (phase !== 'welcome') {
+    gameAudio.cancelRoundSounds({ keepResult: false });
+  }
   hidePresenterVerdict();
   clearWordFeedback();
   state.phase = phase;
@@ -2395,8 +2348,10 @@ function getLettersResultModeNow() {
 
 function resetLettersRound() {
   if (state.phase !== 'playing' || state.discipline !== 'letters') return;
+  ensureAudio();
   cancelLetterGesture({ suppressClick: false });
   state.roundToken++;
+  gameAudio.cancelRoundSounds({ keepResult: false });
   state.lettersDraftRev++;
   hideExactCelebration();
   hidePresenterVerdict();
@@ -2771,6 +2726,7 @@ function finishLettersRoundManually({ fromPause = false } = {}) {
   clearTimeout(state.timerInterval);
   clearInterval(state.timerInterval);
   clearSubTickTimeouts();
+  gameAudio.cancelRoundSounds({ keepResult: false });
   state.timerInterval = null;
   state.timerRunning = false;
   state.lettersCloseReason = 'manual';
@@ -3057,6 +3013,7 @@ function syncLettersUI() {
 }
 
 function startSoloRound() {
+  ensureAudio();
   cancelCountdown({ stopAudio: false });
   const numbers = drawSixTiles();
   const target = generateTarget();
@@ -3078,6 +3035,9 @@ function isNumbersRoundFinished() {
 function loadBoard(target, numbers, { phase = 'playing', startTimer = true } = {}) {
   state.roundToken++;
   clearTimeout(optimalRevealTimeout);
+  if (phase !== 'welcome') {
+    gameAudio.cancelRoundSounds({ keepResult: false });
+  }
   hidePresenterVerdict();
   clearKbdBuffer();
   clearFeedback();
@@ -3348,10 +3308,12 @@ function handleCircleClick() {
   }
 
   if (state.phase === 'paused') {
+    ensureAudio();
     state.phase = 'playing';
     if (state.timerEnabled && state.timeLeft > 0) {
       startTimer();
     }
+    gameAudio.notifyRoundStateChanged();
     syncPhaseUI();
     if (state.discipline === 'letters') syncLettersUI();
     else syncUI();
@@ -3375,6 +3337,7 @@ function handleCircleClick() {
   roundMenuGuardUntil = performance.now() + 280;
   clearTimeout(optimalRevealTimeout);
   stopTimer();
+  gameAudio.cancelRoundSounds({ keepResult: false });
   cancelLetterGesture({ suppressClick: true });
   hideCapicuaPeek();
   state.phase = 'paused';
@@ -3416,6 +3379,7 @@ function finishNumbersRoundManually({ fromPause = false } = {}) {
   clearTimeout(state.timerInterval);
   clearInterval(state.timerInterval);
   clearSubTickTimeouts();
+  gameAudio.cancelRoundSounds({ keepResult: false });
   state.timerInterval = null;
   state.timerRunning = false;
   hideCapicuaPeek();
@@ -3549,6 +3513,7 @@ function executeOperation(aId, op, bId) {
     state.numbersCloseReason = 'exact';
     state.lettersResultGuardUntil = performance.now() + 360;
     stopTimer();
+    gameAudio.cancelRoundSounds({ keepResult: false });
     const usedSec = getRoundSeconds() - state.timeLeft;
     showPresenterVerdict({
       presenter: 'david',
@@ -3558,7 +3523,9 @@ function executeOperation(aId, op, bId) {
         ? `Has clavado el ${state.target} en ${usedSec} segundos.`
         : `Has clavado el ${state.target}.`,
     });
-    playFanfare();
+    if (isPageCurrentlyVisible()) {
+      playFanfare();
+    }
     launchConfetti();
   }
 
@@ -3628,7 +3595,10 @@ function clearCalculationsOnly() {
 }
 
 function resetCalculations() {
+  ensureAudio();
   state.roundToken++;
+  clearTimeout(optimalRevealTimeout);
+  gameAudio.cancelRoundSounds({ keepResult: false });
   hideExactCelebration();
   hidePresenterVerdict();
   clearKbdBuffer();
@@ -3955,13 +3925,16 @@ function finalizeRoundOnTimeUp({ playAudio = true } = {}) {
   clearTimeout(state.timerInterval);
   clearInterval(state.timerInterval);
   clearSubTickTimeouts();
+  gameAudio.cancelRoundSounds({ keepResult: false });
   state.timerInterval = null;
   state.timerRunning = false;
   state.remainingMs = 0;
   state.timeLeft = 0;
   updateTimerVisual();
 
-  if (playAudio && state.discipline !== 'letters') {
+  const shouldEmitAudio = playAudio && isPageCurrentlyVisible();
+
+  if (shouldEmitAudio && state.discipline !== 'letters') {
     playTimeUp();
   }
 
@@ -3974,7 +3947,7 @@ function finalizeRoundOnTimeUp({ playAudio = true } = {}) {
     state.letterUndoDraft = null;
     syncPhaseUI();
     syncLettersUI();
-    evaluateClosedLettersRound({ reason: 'timeout', playAudio });
+    evaluateClosedLettersRound({ reason: 'timeout', playAudio: shouldEmitAudio });
   } else if (state.discipline === 'numbers' && !state.exactReached) {
     state.numbersCloseReason = 'timeout';
     state.lettersResultGuardUntil = performance.now() + 360;
@@ -5244,11 +5217,7 @@ function forceReloadApp() {
 function cutAudioAndTimersOnHide() {
   clearSubTickTimeouts();
   clearTimeout(optimalRevealTimeout);
-  stopSoundPreview();
-  clearTimeout(audioIdleTimer);
-  if (audioCtx && audioCtx.state === 'running') {
-    audioCtx.suspend().catch(() => {});
-  }
+  gameAudio.stopAllAndSuspend();
 }
 
 function handleAppVisibilityHide() {
@@ -5638,12 +5607,10 @@ function bindEvents() {
   }
 
   dom.btnNumbersPause.addEventListener('click', () => {
-    ensureAudio();
     handleCircleClick();
   });
   dom.btnPauseResume.addEventListener('click', () => {
     if (performance.now() < roundMenuGuardUntil) return;
-    ensureAudio();
     handleCircleClick();
   });
   dom.btnPauseRestart.addEventListener('click', () => {
@@ -5696,8 +5663,6 @@ function bindEvents() {
   });
   dom.btnClearOps.addEventListener('click', clearCalculationsOnly);
 
-  document.addEventListener('pointerdown', () => ensureAudio(), { passive: true });
-  document.addEventListener('click', () => ensureAudio(), { passive: true });
   document.addEventListener('keydown', handleGlobalKeydown);
 
   // Unified Pointer Events drag & click-suppression listeners for Letras

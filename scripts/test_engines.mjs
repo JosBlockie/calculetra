@@ -28,6 +28,7 @@ import {
   computeLettersInsertIndex,
   computeLettersPrimaryAction,
   computeNumbersOp,
+  createGameAudioController,
   createLettersFinishGuard,
   createLiveNumbersDraft,
   createRoundClock,
@@ -1400,6 +1401,323 @@ await test('Pausa manual previa, sin reloj, preparación, cuenta previa, vencimi
     // 10 * 250 ms = 2 500 ms descontados -> 9 850 ms exactos
     assert.equal(cycleClock.getState().remainingMs, 9850);
   }
+});
+
+console.log('\n=== 14. Audio compatible con otras apps (AudioSession ambient, silencio, interrupciones iOS y carreras) ===');
+
+function createFakeAudioHarness({
+  initialState = 'suspended',
+  resumeBehavior = 'resolve', // 'resolve' | 'reject' | 'manual'
+  hasAudioSession = true,
+  audioSessionThrows = false,
+} = {}) {
+  let createCalls = 0;
+  let resumeCalls = 0;
+  let suspendCalls = 0;
+  let sessionReads = 0;
+  let sessionWrites = 0;
+  let sessionType = 'auto';
+  const createdSources = [];
+  const timers = new Map();
+  let nextTimerId = 1;
+  let pendingResume = null;
+  let stateListeners = [];
+  let fakeCtx = null;
+
+  const sessionObj = hasAudioSession
+    ? {
+        get type() {
+          sessionReads++;
+          return sessionType;
+        },
+        set type(val) {
+          sessionWrites++;
+          if (audioSessionThrows) {
+            throw new TypeError('AudioSession type not supported');
+          }
+          sessionType = val;
+        },
+      }
+    : null;
+
+  function createContext() {
+    createCalls++;
+    stateListeners = [];
+    fakeCtx = {
+      sampleRate: 44100,
+      currentTime: 10,
+      state: initialState,
+      destination: {},
+      addEventListener(ev, fn) {
+        if (ev === 'statechange') stateListeners.push(fn);
+      },
+      createBuffer(_ch, len, sr) {
+        const data = new Float32Array(len);
+        return {
+          duration: len / sr,
+          copyToChannel(src) {
+            data.set(src);
+          },
+          getChannelData() {
+            return data;
+          },
+        };
+      },
+      createGain() {
+        return {
+          gain: { value: 1 },
+          disconnected: false,
+          connect() {},
+          disconnect() {
+            this.disconnected = true;
+          },
+        };
+      },
+      createBufferSource() {
+        const src = {
+          buffer: null,
+          startedAt: null,
+          stopped: false,
+          disconnected: false,
+          onended: null,
+          connect() {},
+          disconnect() {
+            this.disconnected = true;
+          },
+          start(when = 0) {
+            this.startedAt = when;
+          },
+          stop() {
+            this.stopped = true;
+          },
+          triggerEnded() {
+            if (typeof this.onended === 'function') this.onended();
+          },
+        };
+        createdSources.push(src);
+        return src;
+      },
+      resume() {
+        resumeCalls++;
+        if (resumeBehavior === 'reject') {
+          return Promise.reject(new Error('NotAllowedError'));
+        }
+        if (resumeBehavior === 'manual') {
+          return new Promise((resolve, reject) => {
+            pendingResume = {
+              resolve: () => {
+                this.state = 'running';
+                resolve();
+              },
+              reject,
+            };
+          });
+        }
+        this.state = 'running';
+        return Promise.resolve();
+      },
+      suspend() {
+        suspendCalls++;
+        this.state = 'suspended';
+        return Promise.resolve();
+      },
+      triggerInterruption() {
+        this.state = 'interrupted';
+        for (const fn of stateListeners) fn();
+      },
+    };
+    return fakeCtx;
+  }
+
+  const setTimer = (fn, ms) => {
+    const id = nextTimerId++;
+    timers.set(id, { fn, ms });
+    return id;
+  };
+  const clearTimer = (id) => {
+    timers.delete(id);
+  };
+  const flushTimers = () => {
+    for (const [id, entry] of Array.from(timers.entries())) {
+      timers.delete(id);
+      entry.fn();
+    }
+  };
+
+  return {
+    createContext,
+    getAudioSession: () => sessionObj,
+    setTimer,
+    clearTimer,
+    flushTimers,
+    getPendingTimersCount: () => timers.size,
+    getStats: () => ({
+      createCalls,
+      resumeCalls,
+      suspendCalls,
+      sessionReads,
+      sessionWrites,
+      sessionType,
+      sourcesCount: createdSources.length,
+    }),
+    getSources: () => createdSources,
+    getCtx: () => fakeCtx,
+    getPendingResume: () => pendingResume,
+  };
+}
+
+await test('Silencio general, AudioSession ambient única y tolerancia a falta de AudioSession', async () => {
+  let soundEnabled = false;
+  let visible = true;
+  let roundActive = false;
+
+  const h = createFakeAudioHarness({ initialState: 'suspended', hasAudioSession: true });
+  const ctrl = createGameAudioController({
+    createContext: h.createContext,
+    getAudioSession: h.getAudioSession,
+    isSoundEnabled: () => soundEnabled,
+    isPageVisible: () => visible,
+    isRoundActive: () => roundActive,
+    setTimer: h.setTimer,
+    clearTimer: h.clearTimer,
+  });
+
+  // Con silencio general: cero aperturas, cero escrituras en audioSession y cero fuentes
+  assert.equal(ctrl.unlockFromGesture(), false);
+  assert.equal(ctrl.play('tick', () => new Float32Array(64), { fromUserGesture: true }), null);
+  assert.equal(h.getStats().createCalls, 0);
+  assert.equal(h.getStats().sessionWrites, 0);
+  assert.equal(h.getStats().sourcesCount, 0);
+
+  // Al activar sonido y desbloquear en gesto: configura 'ambient' una sola vez y reutiliza un único AudioContext
+  soundEnabled = true;
+  assert.equal(ctrl.unlockFromGesture(), true);
+  await Promise.resolve();
+  assert.equal(h.getStats().createCalls, 1);
+  assert.equal(h.getStats().sessionType, 'ambient');
+  assert.equal(h.getStats().sessionWrites, 1);
+
+  // Varios sonidos posteriores NO reescriben audioSession.type ni crean otro contexto
+  roundActive = true;
+  ctrl.play('t1', () => new Float32Array(64), { tag: 'round' });
+  ctrl.play('t2', () => new Float32Array(64), { tag: 'ui', fromUserGesture: true });
+  assert.equal(h.getStats().createCalls, 1);
+  assert.equal(h.getStats().sessionWrites, 1);
+  assert.equal(ctrl.getActiveCount(), 2);
+
+  // Sin soporte de AudioSession o con setter que lanza error: nunca bloquea el juego
+  const hNoSession = createFakeAudioHarness({ hasAudioSession: false });
+  const ctrlNoSession = createGameAudioController({
+    createContext: hNoSession.createContext,
+    getAudioSession: hNoSession.getAudioSession,
+    isSoundEnabled: () => true,
+    isPageVisible: () => true,
+    setTimer: hNoSession.setTimer,
+    clearTimer: hNoSession.clearTimer,
+  });
+  assert.notEqual(ctrlNoSession.play('ok', () => new Float32Array(32), { fromUserGesture: true }), null);
+
+  const hThrowSession = createFakeAudioHarness({ hasAudioSession: true, audioSessionThrows: true });
+  const ctrlThrowSession = createGameAudioController({
+    createContext: hThrowSession.createContext,
+    getAudioSession: hThrowSession.getAudioSession,
+    isSoundEnabled: () => true,
+    isPageVisible: () => true,
+    setTimer: hThrowSession.setTimer,
+    clearTimer: hThrowSession.clearTimer,
+  });
+  assert.notEqual(ctrlThrowSession.play('ok', () => new Float32Array(32), { fromUserGesture: true }), null);
+});
+
+await test('Interrupción iOS, rechazo de resume(), silencio en preescucha, pausa en últimos 10 s y carreras', async () => {
+  let soundEnabled = true;
+  let visible = true;
+  let roundActive = true;
+
+  const h = createFakeAudioHarness({ initialState: 'running' });
+  const ctrl = createGameAudioController({
+    createContext: h.createContext,
+    getAudioSession: h.getAudioSession,
+    isSoundEnabled: () => soundEnabled,
+    isPageVisible: () => visible,
+    isRoundActive: () => roundActive,
+    setTimer: h.setTimer,
+    clearTimer: h.clearTimer,
+  });
+
+  // 1) Preescucha con varias fuentes programadas -> silenciar corta todas al instante y suspende sin dejar timers
+  for (let i = 0; i < 4; i++) {
+    ctrl.play(`prev:${i}`, () => new Float32Array(64), {
+      delaySec: i * 0.5,
+      tag: 'preview',
+      fromUserGesture: true,
+    });
+  }
+  assert.equal(ctrl.getActiveCount(), 4);
+  soundEnabled = false;
+  ctrl.stopAllAndSuspend();
+  assert.equal(ctrl.getActiveCount(), 0);
+  assert.equal(h.getSources().every((s) => s.stopped && s.disconnected), true);
+  assert.equal(h.getPendingTimersCount(), 0);
+
+  // 2) Pausa en los últimos 10 segundos: cancela subtics programados de la ronda sin afectar reloj
+  soundEnabled = true;
+  ctrl.unlockFromGesture();
+  await Promise.resolve();
+  ctrl.play('tick:4', () => new Float32Array(64), { tag: 'round', delaySec: 0 });
+  ctrl.play('tick:4b', () => new Float32Array(64), { tag: 'round', delaySec: 0.5 });
+  assert.equal(ctrl.getActiveCount(), 2);
+  roundActive = false;
+  ctrl.cancelRoundSounds({ keepResult: false });
+  assert.equal(ctrl.getActiveCount(), 0);
+  // Limpiar el timer de inactividad al finalizar
+  h.flushTimers();
+  assert.equal(h.getPendingTimersCount(), 0);
+
+  // 3) Interrupción de iOS con página visible: corta fuentes afectadas, descarta tics sin gesto y se recupera en siguiente gesto
+  roundActive = true;
+  ctrl.unlockFromGesture();
+  await Promise.resolve();
+  ctrl.play('tick:active', () => new Float32Array(64), { tag: 'round' });
+  assert.equal(ctrl.getActiveCount(), 1);
+
+  h.getCtx().triggerInterruption();
+  assert.equal(ctrl.getActiveCount(), 0);
+  // Tick automático sin gesto mientras sigue interrumpido -> descartado sin lanzar error ni encolar
+  assert.equal(ctrl.play('tick:stale', () => new Float32Array(64), { tag: 'round', fromUserGesture: false }), null);
+  // Siguiente gesto válido del jugador -> recupera el contexto
+  assert.notEqual(ctrl.play('ui:tap', () => new Float32Array(64), { tag: 'ui', fromUserGesture: true }), null);
+
+  // 4) Rechazo de resume() -> cero promesas sin manejar ni bloqueo
+  const hReject = createFakeAudioHarness({ initialState: 'suspended', resumeBehavior: 'reject' });
+  const ctrlReject = createGameAudioController({
+    createContext: hReject.createContext,
+    getAudioSession: hReject.getAudioSession,
+    isSoundEnabled: () => true,
+    isPageVisible: () => true,
+    setTimer: hReject.setTimer,
+    clearTimer: hReject.clearTimer,
+  });
+  assert.equal(ctrlReject.unlockFromGesture(), true);
+  await new Promise((r) => setTimeout(r, 10));
+
+  // 5) Carrera: resume() tarda y se resuelve cuando la app ya se ocultó -> vuelve a suspender de inmediato
+  let raceVisible = true;
+  const hManual = createFakeAudioHarness({ initialState: 'suspended', resumeBehavior: 'manual' });
+  const ctrlManual = createGameAudioController({
+    createContext: hManual.createContext,
+    getAudioSession: hManual.getAudioSession,
+    isSoundEnabled: () => true,
+    isPageVisible: () => raceVisible,
+    setTimer: hManual.setTimer,
+    clearTimer: hManual.clearTimer,
+  });
+  ctrlManual.unlockFromGesture();
+  raceVisible = false;
+  ctrlManual.stopAllAndSuspend();
+  hManual.getPendingResume().resolve();
+  await Promise.resolve();
+  assert.equal(hManual.getCtx().state, 'suspended');
 });
 
 console.log(`\n=== Resumen motores JS ===`);

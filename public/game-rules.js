@@ -1277,3 +1277,305 @@ export function createVisibilityLifecycleController() {
     },
   };
 }
+
+/* ==========================================================================
+   Controlador de Audio Web compatible con otras apps (iOS / Spotify)
+   ========================================================================== */
+
+/**
+ * Controlador determinista e inyectable de Web Audio + AudioSession:
+ * - Usa un único AudioContext reutilizable, sin buffers silenciosos de mantenimiento.
+ * - Configura navigator.audioSession.type = 'ambient' una sola vez antes de abrir audio,
+ *   solo si hay soporte, la app está visible y el sonido general está activo.
+ * - Con sonido silenciado (isSoundEnabled() === false), cero aperturas/reanudaciones
+ *   y cero emisiones (incluso si se pasa force: true).
+ * - Registra todas las fuentes activas y programadas para cortarlas al instante al
+ *   ocultar, silenciar, pausar, reiniciar, cambiar de juego o recibir interrupción iOS.
+ * - Evita carreras entre suspend() por inactividad, resume() y cambios de ronda.
+ */
+export function createGameAudioController({
+  createContext = null,
+  getAudioSession = null,
+  isSoundEnabled = () => true,
+  isPageVisible = () => true,
+  isRoundActive = () => false,
+  setTimer = (fn, ms) => setTimeout(fn, ms),
+  clearTimer = (id) => clearTimeout(id),
+  idleSuspendMs = 1800,
+} = {}) {
+  let ctx = null;
+  const bufferCache = new Map();
+  const activeEntries = new Set();
+  let generation = 0;
+  let idleTimerId = null;
+  let ambientConfigured = false;
+  let stateListenerBound = false;
+
+  function clearIdleTimer() {
+    if (idleTimerId !== null) {
+      clearTimer(idleTimerId);
+      idleTimerId = null;
+    }
+  }
+
+  function tryConfigureAmbientSession() {
+    if (ambientConfigured) return;
+    if (!isSoundEnabled() || !isPageVisible()) return;
+    const session = typeof getAudioSession === 'function' ? getAudioSession() : null;
+    if (!session) return;
+    try {
+      if (session.type !== 'ambient') {
+        session.type = 'ambient';
+      }
+      ambientConfigured = true;
+    } catch {
+      // Navegador sin soporte o propiedad de solo lectura: mantener comportamiento por defecto
+    }
+  }
+
+  function cleanupEntry(entry) {
+    if (!activeEntries.has(entry)) return;
+    activeEntries.delete(entry);
+    try {
+      entry.source.onended = null;
+    } catch {
+      // Ignore
+    }
+    try {
+      entry.source.disconnect();
+    } catch {
+      // Ignore
+    }
+    try {
+      entry.gain?.disconnect();
+    } catch {
+      // Ignore
+    }
+  }
+
+  function stopMatchingEntries(predicate = () => true) {
+    for (const entry of Array.from(activeEntries)) {
+      if (!predicate(entry)) continue;
+      activeEntries.delete(entry);
+      try {
+        entry.source.onended = null;
+      } catch {
+        // Ignore
+      }
+      try {
+        entry.source.stop(0);
+      } catch {
+        // Ignore already stopped
+      }
+      try {
+        entry.source.disconnect();
+      } catch {
+        // Ignore
+      }
+      try {
+        entry.gain?.disconnect();
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  function scheduleIdleSuspendIfInactive() {
+    clearIdleTimer();
+    if (!ctx || isRoundActive()) return;
+    const scheduledGen = generation;
+    idleTimerId = setTimer(() => {
+      idleTimerId = null;
+      if (scheduledGen !== generation) return;
+      if (!ctx || isRoundActive() || activeEntries.size > 0) return;
+      if (ctx.state === 'running' && typeof ctx.suspend === 'function') {
+        try {
+          Promise.resolve(ctx.suspend()).catch(() => {});
+        } catch {
+          // Ignore synchronous errors
+        }
+      }
+    }, Math.max(400, idleSuspendMs));
+  }
+
+  function bindContextStateChange(targetCtx) {
+    if (stateListenerBound || !targetCtx) return;
+    const handler = () => {
+      if (!targetCtx || targetCtx !== ctx) return;
+      // Si iOS interrumpe el motor de audio con la página visible, cortar fuentes afectadas sin pausar el juego
+      if (targetCtx.state === 'interrupted') {
+        generation++;
+        clearIdleTimer();
+        stopMatchingEntries(() => true);
+      }
+    };
+    if (typeof targetCtx.addEventListener === 'function') {
+      targetCtx.addEventListener('statechange', handler);
+      stateListenerBound = true;
+    } else if ('onstatechange' in targetCtx) {
+      targetCtx.onstatechange = handler;
+      stateListenerBound = true;
+    }
+  }
+
+  function ensureContext({ fromUserGesture = false } = {}) {
+    if (!isSoundEnabled() || !isPageVisible()) return null;
+    clearIdleTimer();
+    tryConfigureAmbientSession();
+
+    try {
+      if (!ctx || ctx.state === 'closed') {
+        if (typeof createContext !== 'function') return null;
+        stateListenerBound = false;
+        ctx = createContext();
+        if (!ctx) return null;
+        bindContextStateChange(ctx);
+      }
+
+      if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
+        // Solo intentamos reanudar un contexto interrumpido desde un gesto válido o si ya estaba desbloqueado
+        if (fromUserGesture || ctx.state === 'suspended') {
+          const resumeGen = generation;
+          if (typeof ctx.resume === 'function') {
+            Promise.resolve(ctx.resume())
+              .then(() => {
+                if (resumeGen !== generation || !isSoundEnabled() || !isPageVisible()) {
+                  if (ctx && ctx.state === 'running' && typeof ctx.suspend === 'function') {
+                    Promise.resolve(ctx.suspend()).catch(() => {});
+                  }
+                }
+              })
+              .catch(() => {});
+          }
+        }
+      }
+      return ctx;
+    } catch {
+      return null;
+    }
+  }
+
+  function getOrBuildBuffer(targetCtx, key, sampleBuilder) {
+    const sr = targetCtx.sampleRate || 44100;
+    const fullKey = `${sr}:${key}`;
+    if (!bufferCache.has(fullKey)) {
+      const samples = sampleBuilder(sr);
+      const buf = targetCtx.createBuffer(1, samples.length, sr);
+      if (typeof buf.copyToChannel === 'function') {
+        buf.copyToChannel(samples, 0);
+      } else if (typeof buf.getChannelData === 'function') {
+        buf.getChannelData(0).set(samples);
+      }
+      bufferCache.set(fullKey, buf);
+    }
+    return bufferCache.get(fullKey);
+  }
+
+  return {
+    getSampleRate() {
+      return ctx?.sampleRate || 44100;
+    },
+    getContext() {
+      return ctx;
+    },
+    getActiveCount() {
+      return activeEntries.size;
+    },
+    getGeneration() {
+      return generation;
+    },
+    unlockFromGesture() {
+      if (!isSoundEnabled() || !isPageVisible()) return false;
+      const c = ensureContext({ fromUserGesture: true });
+      return Boolean(c);
+    },
+    play(
+      key,
+      sampleBuilder,
+      {
+        delaySec = 0,
+        tag = 'round',
+        roundToken = 0,
+        fromUserGesture = false,
+        gainValue = 0.85,
+      } = {}
+    ) {
+      // Con silencio general o página oculta: cero aperturas y cero sonidos (incluso con force)
+      if (!isSoundEnabled() || !isPageVisible()) return null;
+      const targetCtx = ensureContext({ fromUserGesture });
+      if (!targetCtx) return null;
+      // Si el contexto sigue interrumpido y no vino de un gesto capaz de reanudarlo, descartar sin encolar sonidos vencidos
+      if (targetCtx.state === 'interrupted' && !fromUserGesture) {
+        return null;
+      }
+
+      try {
+        const playGen = generation;
+        const buf = getOrBuildBuffer(targetCtx, key, sampleBuilder);
+        const src = targetCtx.createBufferSource();
+        src.buffer = buf;
+        const gain = targetCtx.createGain();
+        gain.gain.value = gainValue;
+        src.connect(gain);
+        gain.connect(targetCtx.destination);
+
+        const entry = {
+          source: src,
+          gain,
+          tag,
+          roundToken,
+          generation: playGen,
+        };
+        activeEntries.add(entry);
+        src.onended = () => {
+          cleanupEntry(entry);
+          if (activeEntries.size === 0 && !isRoundActive()) {
+            scheduleIdleSuspendIfInactive();
+          }
+        };
+
+        const startAt = delaySec > 0 ? (targetCtx.currentTime || 0) + delaySec : 0;
+        src.start(startAt);
+
+        if (!isRoundActive()) {
+          scheduleIdleSuspendIfInactive();
+        }
+        return src;
+      } catch {
+        return null;
+      }
+    },
+    cancelRoundSounds({ keepResult = false } = {}) {
+      generation++;
+      stopMatchingEntries((entry) => {
+        if (keepResult && entry.tag === 'result') return false;
+        return entry.tag === 'round' || entry.tag === 'preview' || (!keepResult && entry.tag === 'result');
+      });
+      if (!isRoundActive() && activeEntries.size === 0) {
+        scheduleIdleSuspendIfInactive();
+      }
+    },
+    stopPreviewSounds() {
+      stopMatchingEntries((entry) => entry.tag === 'preview');
+    },
+    stopAllAndSuspend() {
+      generation++;
+      clearIdleTimer();
+      stopMatchingEntries(() => true);
+      if (ctx && (ctx.state === 'running' || ctx.state === 'suspended') && typeof ctx.suspend === 'function') {
+        try {
+          Promise.resolve(ctx.suspend()).catch(() => {});
+        } catch {
+          // Ignore
+        }
+      }
+    },
+    notifyRoundStateChanged() {
+      if (isRoundActive()) {
+        clearIdleTimer();
+      } else if (activeEntries.size === 0) {
+        scheduleIdleSuspendIfInactive();
+      }
+    },
+  };
+}
