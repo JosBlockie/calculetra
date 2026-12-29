@@ -150,6 +150,176 @@ export function isLettersResultMode({
 }
 
 /**
+ * Criterio único de resultado definitivo compartido por la barra inferior (#bottom-actions),
+ * los atajos de teclado (S, R, N) y openSolverModal().
+ */
+export function isRoundDefinitivelyFinished({
+  discipline = 'numbers',
+  phase = 'welcome',
+  timerEnabled = true,
+  timeLeft = 0,
+  exactReached = false,
+  numbersCloseReason = null,
+  numbersAbandoned = false,
+  numbersFinishedManually = false,
+  lettersRevealed = false,
+  lettersChecking = false,
+  lettersCloseReason = null,
+} = {}) {
+  if (phase !== 'playing') return false;
+  if (discipline === 'letters') {
+    if (lettersChecking) return false;
+    return Boolean(
+      lettersRevealed || lettersCloseReason || (timerEnabled && timeLeft === 0)
+    );
+  }
+  if (discipline === 'numbers') {
+    return Boolean(
+      exactReached ||
+        numbersCloseReason ||
+        numbersAbandoned ||
+        numbersFinishedManually ||
+        (timerEnabled && timeLeft === 0)
+    );
+  }
+  return false;
+}
+
+/**
+ * Función pura única para calcular la mejor aproximación del jugador en Cifras.
+ * - Solo considera resultados derivados presentes (incluidos intermedios ya usados).
+ * - Nunca elige fichas originales ni operaciones deshechas.
+ * - Respeta el primer resultado en caso de empate.
+ */
+export function getBestDerivedNumbersResult(tiles, target) {
+  if (!Array.isArray(tiles) || typeof target !== 'number') return null;
+  let best = null;
+  for (const t of tiles) {
+    if (!t || !t.isDerived) continue;
+    const diff = Math.abs(t.value - target);
+    if (!best || diff < best.diff) {
+      best = {
+        value: t.value,
+        diff,
+        exact: diff === 0,
+        tileId: t.id ?? null,
+      };
+    }
+  }
+  return best;
+}
+
+/**
+ * Determina si debe mostrarse el cierre rápido de Cifras ("Plantarme con N"):
+ * - Activo en Práctica y Directo, con y sin reloj.
+ * - Solo con al menos una operación completa y sin exacto.
+ */
+export function canShowNumbersQuickFinish({
+  discipline = 'numbers',
+  phase = 'welcome',
+  isFinished = false,
+  exactReached = false,
+  bestDerived = null,
+} = {}) {
+  return Boolean(
+    discipline === 'numbers' &&
+      phase === 'playing' &&
+      !isFinished &&
+      !exactReached &&
+      bestDerived &&
+      !bestDerived.exact
+  );
+}
+
+/**
+ * Cabecera del menú único de ronda (Pausa con reloj / Opciones sin reloj).
+ */
+export function formatRoundMenuHeader({ timerEnabled = true, timeLeft = 0 } = {}) {
+  if (!timerEnabled) {
+    return { title: 'Opciones', subtitle: 'Sin límite de tiempo' };
+  }
+  const sec = Math.max(0, Math.floor(Number(timeLeft) || 0));
+  return {
+    title: 'En pausa',
+    subtitle: sec === 1 ? '1 segundo restante' : `${sec} segundos restantes`,
+  };
+}
+
+/**
+ * Acciones del menú único de ronda en orden y posición relativa fijos.
+ */
+export function getRoundMenuActions({
+  discipline = 'numbers',
+  mode = 'solo',
+  timerEnabled = true,
+} = {}) {
+  const isLive = mode === 'live';
+  return [
+    {
+      id: 'resume',
+      label: timerEnabled ? 'Reanudar' : 'Continuar',
+      icon: 'play',
+    },
+    {
+      id: 'restart',
+      label: 'Reiniciar ronda',
+      icon: 'restart',
+    },
+    {
+      id: 'next',
+      label: isLive
+        ? discipline === 'letters'
+          ? 'Editar letras'
+          : 'Editar fichas'
+        : 'Nueva ronda',
+      icon: isLive ? 'pencil' : 'next',
+    },
+    {
+      id: 'finish',
+      label: 'Finalizar ronda',
+      icon: 'flag',
+    },
+  ];
+}
+
+/**
+ * Permisos de atajos de ronda (S, R, N):
+ * - S solo abre solución en resultados definitivos.
+ * - R solo reinicia en pausa o resultados.
+ * - N solo lanza nueva ronda en Práctica (nunca en Directo) y solo en pausa o resultados.
+ * - En Letras jugando, S/R/N nunca interceptan la escritura de letras.
+ */
+export function canExecuteRoundShortcut({
+  key = '',
+  discipline = 'numbers',
+  mode = 'solo',
+  phase = 'welcome',
+  isFinished = false,
+  hasOpenDialog = false,
+  interactiveTarget = false,
+} = {}) {
+  if (hasOpenDialog || interactiveTarget) return { allow: false, action: null };
+  const lower = String(key).toLowerCase();
+  if (discipline === 'letters' && phase === 'playing' && !isFinished) {
+    return { allow: false, action: null };
+  }
+  if (lower === 's') {
+    return isFinished ? { allow: true, action: 'solve' } : { allow: false, action: null };
+  }
+  if (lower === 'r') {
+    return phase === 'paused' || isFinished
+      ? { allow: true, action: 'restart' }
+      : { allow: false, action: null };
+  }
+  if (lower === 'n') {
+    return mode === 'solo' && (phase === 'paused' || isFinished)
+      ? { allow: true, action: 'next' }
+      : { allow: false, action: null };
+  }
+  return { allow: false, action: null };
+}
+
+/**
  * Fuente única de verdad para la acción principal de Letras (#btn-letter-submit).
  * Compartida por renderizado, clic/puntero y teclado. Nunca deduce por texto del botón.
  */
@@ -690,6 +860,7 @@ export function isLiveRoundClosed(snap) {
   if (snap.discipline === 'numbers') {
     return Boolean(
       snap.exactReached ||
+        snap.numbersCloseReason ||
         snap.numbersAbandoned ||
         snap.numbersFinishedManually ||
         timeUp

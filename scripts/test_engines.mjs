@@ -22,6 +22,8 @@ import {
   applyLiveTilesUndoClear,
   applyTargetBackspace,
   applyTargetDigit,
+  canExecuteRoundShortcut,
+  canShowNumbersQuickFinish,
   clearLettersDraftState,
   computeLettersInsertIndex,
   computeLettersPrimaryAction,
@@ -30,16 +32,20 @@ import {
   createLiveNumbersDraft,
   createRoundClock,
   decideLiveEntryAction,
+  formatRoundMenuHeader,
+  getBestDerivedNumbersResult,
   getLiveDraftFilledCount,
   getLiveDraftRemainingDeck,
   getLiveTargetStatus,
   getRemainingDeckCounts,
+  getRoundMenuActions,
   goToEditLiveTiles,
   insertLetterTileIntoDraft,
   isCapicuaNumber,
   isInteractiveKeyTarget,
   isLettersResultMode,
   isLiveRoundClosed,
+  isRoundDefinitivelyFinished,
   moveLetterSlotInDraft,
   removeStepWithCascade,
   returnLetterSlotToRack,
@@ -866,6 +872,238 @@ await test('Cierre manual vs vencimiento natural en el mismo instante y detecci�
   };
   assert.equal(isLiveRoundClosed(manualClosedSnap), true);
   assert.equal(decideLiveEntryAction(manualClosedSnap), 'fresh-setup');
+});
+
+console.log('\n=== 12. Menú único de ronda, mejor aproximación pura y permisos de solución/atajos ===');
+
+await test('getBestDerivedNumbersResult calcula 700 -> 700 -> 741, respeta empates y excluye fichas base', () => {
+  const baseTiles = [100, 75, 50, 25, 9, 7].map((v, i) => ({
+    id: i + 1,
+    value: v,
+    isDerived: false,
+    used: false,
+  }));
+  // Sin operaciones derivadas -> null (nunca elige ficha original aunque esté cerca)
+  assert.equal(getBestDerivedNumbersResult(baseTiles, 743), null);
+  assert.equal(getBestDerivedNumbersResult(baseTiles, 100), null);
+
+  // 100 * 7 = 700
+  const with700 = [...baseTiles, { id: 7, value: 700, isDerived: true, used: false }];
+  assert.deepEqual(getBestDerivedNumbersResult(with700, 743), {
+    value: 700,
+    diff: 43,
+    exact: false,
+    tileId: 7,
+  });
+
+  // 50 - 9 = 41 -> sigue ganando 700
+  const with41 = [...with700, { id: 8, value: 41, isDerived: true, used: false }];
+  assert.deepEqual(getBestDerivedNumbersResult(with41, 743), {
+    value: 700,
+    diff: 43,
+    exact: false,
+    tileId: 7,
+  });
+
+  // 700 + 41 = 741 (700 ya usado, pero 741 mejora a distancia 2)
+  const with741 = [
+    ...baseTiles,
+    { id: 7, value: 700, isDerived: true, used: true },
+    { id: 8, value: 41, isDerived: true, used: true },
+    { id: 9, value: 741, isDerived: true, used: false },
+  ];
+  assert.deepEqual(getBestDerivedNumbersResult(with741, 743), {
+    value: 741,
+    diff: 2,
+    exact: false,
+    tileId: 9,
+  });
+
+  // Empate a distancia 2: 741 antes que 745 -> respeta el primero (741)
+  const withTie = [...with741, { id: 10, value: 745, isDerived: true, used: false }];
+  assert.equal(getBestDerivedNumbersResult(withTie, 743).value, 741);
+
+  // Intermedio ya usado sigue contando si es el más cercano
+  const withUsedBest = [
+    ...baseTiles,
+    { id: 7, value: 741, isDerived: true, used: true },
+    { id: 8, value: 500, isDerived: true, used: false },
+  ];
+  assert.equal(getBestDerivedNumbersResult(withUsedBest, 743).value, 741);
+
+  // canShowNumbersQuickFinish: solo con operación completa y sin exacto
+  assert.equal(
+    canShowNumbersQuickFinish({
+      discipline: 'numbers',
+      phase: 'playing',
+      isFinished: false,
+      exactReached: false,
+      bestDerived: null,
+    }),
+    false
+  );
+  assert.equal(
+    canShowNumbersQuickFinish({
+      discipline: 'numbers',
+      phase: 'playing',
+      isFinished: false,
+      exactReached: false,
+      bestDerived: { value: 741, diff: 2, exact: false },
+    }),
+    true
+  );
+  assert.equal(
+    canShowNumbersQuickFinish({
+      discipline: 'numbers',
+      phase: 'playing',
+      isFinished: false,
+      exactReached: false,
+      bestDerived: { value: 743, diff: 0, exact: true },
+    }),
+    false
+  );
+});
+
+await test('isRoundDefinitivelyFinished y canExecuteRoundShortcut bloquean S/R/N fuera de estado permitido', () => {
+  // Jugando activo: NO terminado
+  assert.equal(
+    isRoundDefinitivelyFinished({
+      discipline: 'numbers',
+      phase: 'playing',
+      timerEnabled: true,
+      timeLeft: 25,
+    }),
+    false
+  );
+  // Pausa: NO terminado
+  assert.equal(
+    isRoundDefinitivelyFinished({
+      discipline: 'numbers',
+      phase: 'paused',
+      timerEnabled: true,
+      timeLeft: 0,
+      numbersCloseReason: 'manual',
+    }),
+    false
+  );
+  // Letras comprobando: NO terminado (bloquea soluciones)
+  assert.equal(
+    isRoundDefinitivelyFinished({
+      discipline: 'letters',
+      phase: 'playing',
+      timerEnabled: true,
+      timeLeft: 0,
+      lettersChecking: true,
+      lettersCloseReason: 'manual',
+    }),
+    false
+  );
+  // Cifras cierre manual con tiempo restante: SÍ terminado
+  assert.equal(
+    isRoundDefinitivelyFinished({
+      discipline: 'numbers',
+      phase: 'playing',
+      timerEnabled: true,
+      timeLeft: 22,
+      numbersCloseReason: 'manual',
+    }),
+    true
+  );
+
+  // Atajos en Cifras jugando: S, R y N bloqueados
+  assert.equal(
+    canExecuteRoundShortcut({ key: 's', discipline: 'numbers', mode: 'solo', phase: 'playing', isFinished: false }).allow,
+    false
+  );
+  assert.equal(
+    canExecuteRoundShortcut({ key: 'r', discipline: 'numbers', mode: 'solo', phase: 'playing', isFinished: false }).allow,
+    false
+  );
+  assert.equal(
+    canExecuteRoundShortcut({ key: 'n', discipline: 'numbers', mode: 'solo', phase: 'playing', isFinished: false }).allow,
+    false
+  );
+
+  // En pausa de Cifras: S bloqueado, R y N (en Práctica) permitidos; N bloqueado en Directo
+  assert.equal(
+    canExecuteRoundShortcut({ key: 's', discipline: 'numbers', mode: 'solo', phase: 'paused', isFinished: false }).allow,
+    false
+  );
+  assert.equal(
+    canExecuteRoundShortcut({ key: 'r', discipline: 'numbers', mode: 'solo', phase: 'paused', isFinished: false }).action,
+    'restart'
+  );
+  assert.equal(
+    canExecuteRoundShortcut({ key: 'n', discipline: 'numbers', mode: 'solo', phase: 'paused', isFinished: false }).action,
+    'next'
+  );
+  assert.equal(
+    canExecuteRoundShortcut({ key: 'n', discipline: 'numbers', mode: 'live', phase: 'paused', isFinished: false }).allow,
+    false
+  );
+
+  // En resultados: S permitido; en Directo N sigue bloqueado
+  assert.equal(
+    canExecuteRoundShortcut({ key: 's', discipline: 'numbers', mode: 'solo', phase: 'playing', isFinished: true }).action,
+    'solve'
+  );
+  assert.equal(
+    canExecuteRoundShortcut({ key: 'n', discipline: 'numbers', mode: 'live', phase: 'playing', isFinished: true }).allow,
+    false
+  );
+
+  // En Letras jugando: S, R, N nunca disparan atajos (deben escribir letras)
+  assert.equal(
+    canExecuteRoundShortcut({ key: 's', discipline: 'letters', mode: 'solo', phase: 'playing', isFinished: false }).allow,
+    false
+  );
+  assert.equal(
+    canExecuteRoundShortcut({ key: 'r', discipline: 'letters', mode: 'solo', phase: 'playing', isFinished: false }).allow,
+    false
+  );
+  assert.equal(
+    canExecuteRoundShortcut({ key: 'n', discipline: 'letters', mode: 'solo', phase: 'playing', isFinished: false }).allow,
+    false
+  );
+});
+
+await test('formatRoundMenuHeader y getRoundMenuActions cubren reloj, singular, sin tiempo, Práctica y Directo', () => {
+  assert.deepEqual(formatRoundMenuHeader({ timerEnabled: true, timeLeft: 23 }), {
+    title: 'En pausa',
+    subtitle: '23 segundos restantes',
+  });
+  assert.deepEqual(formatRoundMenuHeader({ timerEnabled: true, timeLeft: 1 }), {
+    title: 'En pausa',
+    subtitle: '1 segundo restante',
+  });
+  assert.deepEqual(formatRoundMenuHeader({ timerEnabled: false, timeLeft: 30 }), {
+    title: 'Opciones',
+    subtitle: 'Sin límite de tiempo',
+  });
+
+  const soloTimed = getRoundMenuActions({ discipline: 'numbers', mode: 'solo', timerEnabled: true });
+  assert.deepEqual(
+    soloTimed.map((a) => a.label),
+    ['Reanudar', 'Reiniciar ronda', 'Nueva ronda', 'Finalizar ronda']
+  );
+
+  const soloUntimed = getRoundMenuActions({ discipline: 'letters', mode: 'solo', timerEnabled: false });
+  assert.deepEqual(
+    soloUntimed.map((a) => a.label),
+    ['Continuar', 'Reiniciar ronda', 'Nueva ronda', 'Finalizar ronda']
+  );
+
+  const liveNumbers = getRoundMenuActions({ discipline: 'numbers', mode: 'live', timerEnabled: true });
+  assert.deepEqual(
+    liveNumbers.map((a) => a.label),
+    ['Reanudar', 'Reiniciar ronda', 'Editar fichas', 'Finalizar ronda']
+  );
+
+  const liveLetters = getRoundMenuActions({ discipline: 'letters', mode: 'live', timerEnabled: true });
+  assert.deepEqual(
+    liveLetters.map((a) => a.label),
+    ['Reanudar', 'Reiniciar ronda', 'Editar letras', 'Finalizar ronda']
+  );
 });
 
 console.log(`\n=== Resumen motores JS ===`);
