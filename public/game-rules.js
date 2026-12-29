@@ -140,12 +140,201 @@ export function isLettersResultMode({
   timeLeft = 0,
   lettersRevealed = false,
   lettersChecking = false,
+  lettersCloseReason = null,
 } = {}) {
   if (discipline !== 'letters') return false;
   if (phase !== 'playing') return false;
   if (lettersChecking) return false;
-  if (lettersRevealed) return true;
+  if (lettersRevealed || lettersCloseReason) return true;
   return Boolean(timerEnabled && timeLeft === 0);
+}
+
+/**
+ * Fuente única de verdad para la acción principal de Letras (#btn-letter-submit).
+ * Compartida por renderizado, clic/puntero y teclado. Nunca deduce por texto del botón.
+ */
+export function computeLettersPrimaryAction({
+  discipline = 'numbers',
+  phase = 'welcome',
+  timerEnabled = true,
+  timeLeft = 0,
+  liveValidateWords = false,
+  lockedWord = '',
+  foundWordsCount = 0,
+  draftLen = 0,
+  lettersRevealed = false,
+  lettersChecking = false,
+  lettersCloseReason = null,
+  accentArmed = false,
+  isDragging = false,
+  hasOpenDialog = false,
+  minLength = 5,
+} = {}) {
+  const idle = {
+    kind: 'none',
+    enabled: false,
+    label: 'Registrar palabra',
+    ariaLabel: 'Registrar palabra',
+    icon: 'bookmark',
+    isShorterReplace: false,
+  };
+
+  if (
+    discipline !== 'letters' ||
+    phase !== 'playing' ||
+    lettersRevealed ||
+    lettersChecking ||
+    Boolean(lettersCloseReason) ||
+    hasOpenDialog ||
+    (timerEnabled && timeLeft === 0)
+  ) {
+    return idle;
+  }
+
+  // Tiempo infinito: flujo existente intacto
+  if (!timerEnabled) {
+    return {
+      kind: 'register',
+      enabled: draftLen >= minLength,
+      label: 'Registrar palabra',
+      ariaLabel: 'Registrar palabra',
+      icon: 'bookmark',
+      isShorterReplace: false,
+    };
+  }
+
+  // Modo validación inmediata con reloj
+  if (liveValidateWords) {
+    if (draftLen === 0 && foundWordsCount > 0) {
+      return {
+        kind: 'finish',
+        enabled: !isDragging && !accentArmed,
+        label: 'Finalizar ronda',
+        ariaLabel: 'Finalizar ronda',
+        icon: 'flag',
+        isShorterReplace: false,
+      };
+    }
+    return {
+      kind: 'register',
+      enabled: draftLen >= minLength,
+      label: 'Registrar palabra',
+      ariaLabel: 'Registrar palabra',
+      icon: 'bookmark',
+      isShorterReplace: false,
+    };
+  }
+
+  // Modo validación diferida con reloj
+  if (lockedWord) {
+    if (draftLen === 0) {
+      return {
+        kind: 'finish',
+        enabled: !isDragging && !accentArmed,
+        label: 'Finalizar ronda',
+        ariaLabel: 'Finalizar ronda',
+        icon: 'flag',
+        isShorterReplace: false,
+      };
+    }
+    if (draftLen < minLength) {
+      return {
+        kind: 'register',
+        enabled: false,
+        label: 'Registrar palabra',
+        ariaLabel: 'Registrar palabra',
+        icon: 'bookmark',
+        isShorterReplace: false,
+      };
+    }
+    const oldLen = lockedWord.length;
+    const isShorterReplace = draftLen < oldLen;
+    const label = `Sustituir ${oldLen} por ${draftLen} letras`;
+    return {
+      kind: 'substitute',
+      enabled: true,
+      label,
+      ariaLabel: isShorterReplace
+        ? `${label} (palabra más corta que la registrada)`
+        : label,
+      icon: 'swap',
+      isShorterReplace,
+    };
+  }
+
+  return {
+    kind: 'register',
+    enabled: draftLen >= minLength,
+    label: 'Registrar palabra',
+    ariaLabel: 'Registrar palabra',
+    icon: 'bookmark',
+    isShorterReplace: false,
+  };
+}
+
+/**
+ * Guardia monotónica de 450 ms y captura de intención por pulsación para #btn-letter-submit.
+ * - Solo arma la ventana al transicionar hacia 'finish' (nunca en repintados del reloj).
+ * - Descarta activaciones iniciadas dentro de la ventana aunque se suelten después.
+ * - Descarta si cambia la intención o el roundToken entre pointerdown y click.
+ */
+export function createLettersFinishGuard(windowMs = 450) {
+  let lastKind = 'none';
+  let guardUntil = 0;
+  let pendingPress = null;
+
+  return {
+    reset() {
+      lastKind = 'none';
+      guardUntil = 0;
+      pendingPress = null;
+    },
+    syncActionKind(nextKind, now = performance.now()) {
+      if (nextKind === 'finish' && lastKind !== 'finish') {
+        guardUntil = now + windowMs;
+      } else if (nextKind !== 'finish') {
+        guardUntil = 0;
+      }
+      lastKind = nextKind;
+      return guardUntil;
+    },
+    beginPress(actionKind, roundToken, now = performance.now()) {
+      pendingPress = { actionKind, roundToken, startedAt: now };
+    },
+    clearPress() {
+      pendingPress = null;
+    },
+    canExecute({ currentKind, enabled = true, roundToken, now = performance.now(), fromPointer = false } = {}) {
+      const press = pendingPress;
+      pendingPress = null;
+
+      if (!enabled || currentKind === 'none') {
+        return { allow: false, reason: 'disabled' };
+      }
+
+      if (fromPointer && press) {
+        if (press.roundToken !== roundToken) {
+          return { allow: false, reason: 'round-changed' };
+        }
+        if (press.actionKind !== currentKind) {
+          return { allow: false, reason: 'intent-changed' };
+        }
+        if (currentKind === 'finish' && press.startedAt < guardUntil) {
+          return { allow: false, reason: 'guard-window' };
+        }
+        return { allow: true, actionKind: currentKind };
+      }
+
+      if (currentKind === 'finish' && now < guardUntil) {
+        return { allow: false, reason: 'guard-window' };
+      }
+
+      return { allow: true, actionKind: currentKind };
+    },
+    getState() {
+      return { lastKind, guardUntil, pendingPress: pendingPress ? { ...pendingPress } : null };
+    },
+  };
 }
 
 /**
@@ -466,6 +655,20 @@ export function createRoundClock(durationSec = 45) {
       remainingMs = 0;
       return true;
     },
+    consumeEndManually(now = performance.now()) {
+      if (ended) {
+        return { ok: false, expired: false, remainingMs };
+      }
+      const rem = running && deadlineMs !== null ? Math.max(0, deadlineMs - now) : remainingMs;
+      if (rem <= 0) {
+        return { ok: false, expired: true, remainingMs: 0 };
+      }
+      ended = true;
+      running = false;
+      deadlineMs = null;
+      remainingMs = rem;
+      return { ok: true, expired: false, remainingMs: rem };
+    },
     getState() {
       return { remainingMs, deadlineMs, running, ended };
     },
@@ -493,7 +696,7 @@ export function isLiveRoundClosed(snap) {
     );
   }
   if (snap.discipline === 'letters') {
-    return Boolean(snap.lettersRevealed || timeUp);
+    return Boolean(snap.lettersRevealed || snap.lettersCloseReason || timeUp);
   }
   return false;
 }

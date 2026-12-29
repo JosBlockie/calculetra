@@ -24,7 +24,9 @@ import {
   applyTargetDigit,
   clearLettersDraftState,
   computeLettersInsertIndex,
+  computeLettersPrimaryAction,
   computeNumbersOp,
+  createLettersFinishGuard,
   createLiveNumbersDraft,
   createRoundClock,
   decideLiveEntryAction,
@@ -676,6 +678,194 @@ await test('Diez letras mover de extremo a extremo e histéresis de computeLette
   // Histéresis evita salto si apenas cruza 2 px sobre 100
   assert.equal(computeLettersInsertIndex(centers, 102, { prevIndex: 0, hysteresisPx: 4 }), 0);
   assert.equal(computeLettersInsertIndex(centers, 105, { prevIndex: 0, hysteresisPx: 4 }), 1);
+});
+
+console.log('\n=== 11. Finalizar ronda de Letras antes de tiempo (acción única, guardia 450 ms y cierre único) ===');
+
+await test('computeLettersPrimaryAction cubre diferido, validación inmediata, tiempo infinito y bloqueos', () => {
+  const base = {
+    discipline: 'letters',
+    phase: 'playing',
+    timerEnabled: true,
+    timeLeft: 20,
+    liveValidateWords: false,
+    lockedWord: '',
+    foundWordsCount: 0,
+    draftLen: 0,
+    lettersRevealed: false,
+    lettersChecking: false,
+    lettersCloseReason: null,
+    accentArmed: false,
+    isDragging: false,
+    hasOpenDialog: false,
+  };
+
+  // Sin registro y borrador vacío o insuficiente
+  assert.equal(computeLettersPrimaryAction(base).kind, 'register');
+  assert.equal(computeLettersPrimaryAction(base).enabled, false);
+  assert.equal(computeLettersPrimaryAction({ ...base, draftLen: 4 }).enabled, false);
+
+  // Primer borrador registrable
+  const reg = computeLettersPrimaryAction({ ...base, draftLen: 5 });
+  assert.equal(reg.kind, 'register');
+  assert.equal(reg.enabled, true);
+  assert.equal(reg.icon, 'bookmark');
+
+  // Palabra registrada + borrador vacío -> Finalizar ronda (bandera)
+  const fin = computeLettersPrimaryAction({ ...base, lockedWord: 'CHULO', draftLen: 0 });
+  assert.equal(fin.kind, 'finish');
+  assert.equal(fin.enabled, true);
+  assert.equal(fin.label, 'Finalizar ronda');
+  assert.equal(fin.icon, 'flag');
+
+  // Palabra registrada + borrador de 1..4 letras -> Registrar desactivado, NUNCA finalizar
+  const shortWithLocked = computeLettersPrimaryAction({ ...base, lockedWord: 'CHULO', draftLen: 1 });
+  assert.equal(shortWithLocked.kind, 'register');
+  assert.equal(shortWithLocked.enabled, false);
+
+  // Palabra registrada + borrador >= 5 -> Sustituir (ámbar si más corta)
+  const subLonger = computeLettersPrimaryAction({ ...base, lockedWord: 'CHULO', draftLen: 6 });
+  assert.equal(subLonger.kind, 'substitute');
+  assert.equal(subLonger.enabled, true);
+  assert.equal(subLonger.isShorterReplace, false);
+  assert.equal(subLonger.label, 'Sustituir 5 por 6 letras');
+
+  const subShorter = computeLettersPrimaryAction({ ...base, lockedWord: 'CHULOS', draftLen: 5 });
+  assert.equal(subShorter.kind, 'substitute');
+  assert.equal(subShorter.isShorterReplace, true);
+
+  // Bloqueos: arrastre, acento armado, diálogo, pausa, reparto, checking, cerrada
+  assert.equal(computeLettersPrimaryAction({ ...base, lockedWord: 'CHULO', isDragging: true }).enabled, false);
+  assert.equal(computeLettersPrimaryAction({ ...base, lockedWord: 'CHULO', accentArmed: true }).enabled, false);
+  assert.equal(computeLettersPrimaryAction({ ...base, lockedWord: 'CHULO', hasOpenDialog: true }).kind, 'none');
+  assert.equal(computeLettersPrimaryAction({ ...base, lockedWord: 'CHULO', phase: 'paused' }).kind, 'none');
+  assert.equal(computeLettersPrimaryAction({ ...base, lockedWord: 'CHULO', lettersChecking: true }).kind, 'none');
+  assert.equal(computeLettersPrimaryAction({ ...base, lockedWord: 'CHULO', lettersCloseReason: 'manual' }).kind, 'none');
+
+  // Validación inmediata: Finalizar ronda si borrador vacío + palabra válida guardada
+  const liveFin = computeLettersPrimaryAction({ ...base, liveValidateWords: true, foundWordsCount: 1, draftLen: 0 });
+  assert.equal(liveFin.kind, 'finish');
+  assert.equal(liveFin.enabled, true);
+  assert.equal(computeLettersPrimaryAction({ ...base, liveValidateWords: true, foundWordsCount: 0, draftLen: 0 }).kind, 'register');
+  assert.equal(computeLettersPrimaryAction({ ...base, liveValidateWords: true, foundWordsCount: 1, draftLen: 5 }).kind, 'register');
+
+  // Tiempo infinito: intacto (nunca Finalizar ronda)
+  const inf = computeLettersPrimaryAction({ ...base, timerEnabled: false, lockedWord: 'CHULO', draftLen: 0 });
+  assert.equal(inf.kind, 'register');
+  assert.equal(inf.enabled, false);
+});
+
+await test('Guardia monotónica de 450 ms: 100/449 ms descartadas, 400->550 ms descartada, 500 ms permitida y repintados no reinician', () => {
+  const g = createLettersFinishGuard(450);
+
+  // Transición a finish en t = 1000 ms -> ventana hasta 1450 ms
+  g.syncActionKind('register', 900);
+  const until = g.syncActionKind('finish', 1000);
+  assert.equal(until, 1450);
+
+  // Repintados del reloj cada 100 ms NO reinician la ventana
+  assert.equal(g.syncActionKind('finish', 1100), 1450);
+  assert.equal(g.syncActionKind('finish', 1200), 1450);
+  assert.equal(g.syncActionKind('finish', 1300), 1450);
+
+  // Pulsación a +100 ms (t = 1100) -> descartada
+  g.beginPress('finish', 7, 1100);
+  assert.deepEqual(
+    g.canExecute({ currentKind: 'finish', enabled: true, roundToken: 7, now: 1120, fromPointer: true }),
+    { allow: false, reason: 'guard-window' }
+  );
+
+  // Pulsación a +449 ms (t = 1449) -> descartada
+  g.beginPress('finish', 7, 1449);
+  assert.deepEqual(
+    g.canExecute({ currentKind: 'finish', enabled: true, roundToken: 7, now: 1449, fromPointer: true }),
+    { allow: false, reason: 'guard-window' }
+  );
+
+  // Pulsación iniciada a +400 ms (t = 1400) y soltada a +550 ms (t = 1550) -> descartada
+  g.beginPress('finish', 7, 1400);
+  assert.deepEqual(
+    g.canExecute({ currentKind: 'finish', enabled: true, roundToken: 7, now: 1550, fromPointer: true }),
+    { allow: false, reason: 'guard-window' }
+  );
+
+  // Nueva pulsación iniciada a +500 ms (t = 1500) -> permitida
+  g.beginPress('finish', 7, 1500);
+  assert.deepEqual(
+    g.canExecute({ currentKind: 'finish', enabled: true, roundToken: 7, now: 1520, fromPointer: true }),
+    { allow: true, actionKind: 'finish' }
+  );
+
+  // Cambio de intención entre pointerdown (register) y click (finish) -> descartada
+  g.beginPress('register', 7, 1600);
+  assert.deepEqual(
+    g.canExecute({ currentKind: 'finish', enabled: true, roundToken: 7, now: 1620, fromPointer: true }),
+    { allow: false, reason: 'intent-changed' }
+  );
+
+  // Cambio de ronda (roundToken) entre pointerdown y click -> descartada
+  g.beginPress('finish', 7, 1600);
+  assert.deepEqual(
+    g.canExecute({ currentKind: 'finish', enabled: true, roundToken: 8, now: 1620, fromPointer: true }),
+    { allow: false, reason: 'round-changed' }
+  );
+
+  // Activación accesible sin pointerdown: bloqueada en ventana y permitida fuera
+  g.reset();
+  g.syncActionKind('finish', 2000);
+  assert.deepEqual(
+    g.canExecute({ currentKind: 'finish', enabled: true, roundToken: 9, now: 2449, fromPointer: false }),
+    { allow: false, reason: 'guard-window' }
+  );
+  assert.deepEqual(
+    g.canExecute({ currentKind: 'finish', enabled: true, roundToken: 9, now: 2450, fromPointer: false }),
+    { allow: true, actionKind: 'finish' }
+  );
+});
+
+await test('Cierre manual vs vencimiento natural en el mismo instante y detección de ronda cerrada en Directo', () => {
+  // Cierre manual con 12.5s restantes: conserva remainingMs real y bloquea cierre doble
+  const clockA = createRoundClock(30);
+  clockA.start(1000);
+  const resA = clockA.consumeEndManually(18500); // 12500 ms restantes
+  assert.equal(resA.ok, true);
+  assert.equal(resA.expired, false);
+  assert.equal(resA.remainingMs, 12500);
+  assert.equal(clockA.consumeEndManually(18600).ok, false);
+  assert.equal(clockA.consumeEndOnce(), false);
+
+  // Carrera exacta al vencimiento (t = 31000): gana el cierre natural
+  const clockB = createRoundClock(30);
+  clockB.start(1000);
+  const resB = clockB.consumeEndManually(31000);
+  assert.equal(resB.ok, false);
+  assert.equal(resB.expired, true);
+  assert.equal(clockB.consumeEndOnce(), true);
+
+  // isLettersResultMode y Directo: cierre manual con segundos restantes es ronda cerrada, nunca pausa
+  assert.equal(
+    isLettersResultMode({
+      discipline: 'letters',
+      phase: 'playing',
+      timerEnabled: true,
+      timeLeft: 18,
+      lettersRevealed: false,
+      lettersChecking: false,
+      lettersCloseReason: 'manual',
+    }),
+    true
+  );
+  const manualClosedSnap = {
+    discipline: 'letters',
+    phase: 'playing',
+    timeLeft: 18,
+    remainingMs: 18000,
+    lettersRevealed: true,
+    lettersCloseReason: 'manual',
+    hasActiveLiveLetters: true,
+  };
+  assert.equal(isLiveRoundClosed(manualClosedSnap), true);
+  assert.equal(decideLiveEntryAction(manualClosedSnap), 'fresh-setup');
 });
 
 console.log(`\n=== Resumen motores JS ===`);

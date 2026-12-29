@@ -2296,6 +2296,32 @@ select:focus-visible {
   background: #e9a82b;
 }
 
+/* Finalizar ronda: fondo violeta suave con borde violeta y alto contraste (sin saltar medidas) */
+.letter-submit-btn.is-finish-submit {
+  background: rgba(var(--accent-rgb), 0.16);
+  border: 1.5px solid color-mix(in srgb, var(--accent) 72%, transparent);
+  color: #f3e8ff;
+  box-shadow: none;
+}
+
+.letter-submit-btn.is-finish-submit:hover:not(:disabled) {
+  background: rgba(var(--accent-rgb), 0.25);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+[data-theme="light"] .letter-submit-btn.is-finish-submit {
+  background: rgba(var(--accent-rgb), 0.12);
+  border-color: var(--accent);
+  color: #3b1775;
+}
+
+[data-theme="light"] .letter-submit-btn.is-finish-submit:hover:not(:disabled) {
+  background: rgba(var(--accent-rgb), 0.2);
+  border-color: var(--accent-deep);
+  color: #290e57;
+}
+
 .word-placeholder {
   font-size: 0.88rem;
   color: var(--text-muted);

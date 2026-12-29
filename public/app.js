@@ -9,7 +9,9 @@ import {
   clearLettersDraftState,
   cloneLiveNumbersDraft,
   computeLettersInsertIndex,
+  computeLettersPrimaryAction,
   computeNumbersOp,
+  createLettersFinishGuard,
   createLiveNumbersDraft,
   createRoundClock,
   decideLiveEntryAction,
@@ -159,6 +161,7 @@ const state = {
   rejectedWord: null, // { word, reason } cuando la palabra registrada es rechazada
   lettersRevealed: false,
   lettersChecking: false,
+  lettersCloseReason: null, // null | 'manual' | 'timeout'
   lettersDraftRev: 0,
   lettersResultGuardUntil: 0,
   wasLettersResultMode: false,
@@ -931,11 +934,57 @@ const UI_ICON_PATHS = {
   undo: 'M9 14L4 9L9 4M4 9H15A5 5 0 0 1 15 19H12',
   bookmark: 'M6 3H18V21L12 17L6 21Z',
   swap: 'M3 7H21L17 3M21 17H3L7 21',
+  flag: 'M5 21V4M5 4H18L15.5 9L18 14H5',
   next: 'M3 12H21M14 5L21 12L14 19',
   pencil: 'M16.5 3.5L20.5 7.5L8 20H4V16L16.5 3.5Z',
   yes: 'M3 12L9 18L21 5',
   no: 'M5 5L19 19M19 5L5 19',
 };
+
+const lettersFinishGuard = createLettersFinishGuard(450);
+let submitPressFromPointer = false;
+
+function isAnyModalDialogOpen() {
+  return Boolean(
+    dom.settingsDialog?.open || dom.helpDialog?.open || dom.solverDialog?.open
+  );
+}
+
+function isLetterDragActiveNow() {
+  return Boolean(
+    letterGesture?.active &&
+      (letterGesture.active.mode === 'dragging' || letterGesture.active.mode === 'lifted')
+  );
+}
+
+function isLettersRoundClosedNow() {
+  return (
+    state.discipline === 'letters' &&
+    (Boolean(state.lettersCloseReason) ||
+      state.lettersRevealed ||
+      (state.timerEnabled && state.timeLeft === 0))
+  );
+}
+
+function getLettersPrimaryAction() {
+  return computeLettersPrimaryAction({
+    discipline: state.discipline,
+    phase: state.phase,
+    timerEnabled: state.timerEnabled,
+    timeLeft: state.timeLeft,
+    liveValidateWords: state.liveValidateWords,
+    lockedWord: state.lockedWord,
+    foundWordsCount: state.foundWords.length,
+    draftLen: state.wordSlots.length,
+    lettersRevealed: state.lettersRevealed,
+    lettersChecking: state.lettersChecking,
+    lettersCloseReason: state.lettersCloseReason,
+    accentArmed: state.accentArmed,
+    isDragging: isLetterDragActiveNow(),
+    hasOpenDialog: isAnyModalDialogOpen(),
+    minLength: 5,
+  });
+}
 
 function createVerdictStatusSvg(isValid) {
   const ns = 'http://www.w3.org/2000/svg';
@@ -1476,6 +1525,9 @@ function loadLettersBoard(letters, { phase = 'playing', startTimer = true } = {}
   state.rejectedWord = null;
   state.lettersRevealed = false;
   state.lettersChecking = false;
+  state.lettersCloseReason = null;
+  lettersFinishGuard.reset();
+  submitPressFromPointer = false;
   state.lettersResultGuardUntil = 0;
   state.wasLettersResultMode = false;
   state.accentArmed = false;
@@ -2224,6 +2276,7 @@ function getLettersResultModeNow() {
     timeLeft: state.timeLeft,
     lettersRevealed: state.lettersRevealed,
     lettersChecking: state.lettersChecking,
+    lettersCloseReason: state.lettersCloseReason,
   });
 }
 
@@ -2246,6 +2299,9 @@ function resetLettersRound() {
   state.rejectedWord = null;
   state.lettersRevealed = false;
   state.lettersChecking = false;
+  state.lettersCloseReason = null;
+  lettersFinishGuard.reset();
+  submitPressFromPointer = false;
   state.lettersResultGuardUntil = 0;
   state.wasLettersResultMode = false;
   renderWordSlots();
@@ -2544,8 +2600,86 @@ async function evaluateDeferredWord(wordToCheck, { playFailAudio = false } = {})
   syncLettersUI();
 }
 
-async function submitCurrentWord() {
+function evaluateClosedLettersRound({ reason, playAudio = true } = {}) {
+  if (state.discipline !== 'letters') return;
+  if (!state.liveValidateWords && !state.lettersRevealed) {
+    const currentRaw = state.wordSlots.map((s) => s.char).join('');
+    const candidate =
+      reason === 'manual'
+        ? state.lockedWord
+        : state.lockedWord || (currentRaw.length >= 5 ? currentRaw : '');
+    if (candidate) {
+      evaluateDeferredWord(candidate, { playFailAudio: playAudio });
+    } else {
+      announceLettersMaxOnTimeUp({ playFailAudio: playAudio });
+    }
+  } else {
+    announceLettersMaxOnTimeUp({ playFailAudio: playAudio });
+  }
+}
+
+function finishLettersRoundManually() {
   if (state.phase !== 'playing' || state.discipline !== 'letters') return;
+  if (!state.timerEnabled) return;
+  if (state.lettersCloseReason || state.lettersRevealed || state.lettersChecking) return;
+  if (isAnyModalDialogOpen() || isLetterDragActiveNow() || state.accentArmed) return;
+
+  // Comprobar primero el vencimiento real: si el plazo ya pasó, gana el cierre natural
+  if (isClockExpiredNow()) return;
+
+  const action = getLettersPrimaryAction();
+  if (action.kind !== 'finish' || !action.enabled) return;
+
+  const res = state.clock.consumeEndManually(performance.now());
+  if (res.expired) {
+    finalizeRoundOnTimeUp({ playAudio: true });
+    return;
+  }
+  if (!res.ok) return;
+
+  // Bloquear nuevas entradas y marcar cierre único antes del primer await
+  clearTimeout(state.timerInterval);
+  clearInterval(state.timerInterval);
+  clearSubTickTimeouts();
+  state.timerInterval = null;
+  state.timerRunning = false;
+  state.remainingMs = res.remainingMs;
+  state.timeLeft = res.remainingMs <= 0 ? 0 : Math.ceil(res.remainingMs / 1000);
+  state.lettersCloseReason = 'manual';
+  lettersFinishGuard.reset();
+  submitPressFromPointer = false;
+
+  cancelLetterGesture({ suppressClick: true, fromTimeUp: true });
+  state.letterUndoDraft = null;
+  state.accentArmed = false;
+  state.lettersResultGuardUntil = performance.now() + 360;
+
+  syncPhaseUI();
+  syncLettersUI();
+  evaluateClosedLettersRound({ reason: 'manual', playAudio: true });
+}
+
+function handleLettersSubmitActivation({ fromPointer = false } = {}) {
+  const action = getLettersPrimaryAction();
+  const verdict = lettersFinishGuard.canExecute({
+    currentKind: action.kind,
+    enabled: action.enabled,
+    roundToken: state.roundToken,
+    now: performance.now(),
+    fromPointer,
+  });
+  if (!verdict.allow) return;
+
+  if (verdict.actionKind === 'finish') {
+    finishLettersRoundManually();
+  } else if (verdict.actionKind === 'register' || verdict.actionKind === 'substitute') {
+    submitCurrentWord();
+  }
+}
+
+async function submitCurrentWord({ fromKeyboardEnter = false } = {}) {
+  if (state.phase !== 'playing' || state.discipline !== 'letters') return;
+  if (state.lettersCloseReason || state.lettersRevealed || state.lettersChecking) return;
   if (isClockExpiredNow()) return;
   cancelLetterGesture({ suppressClick: false });
 
@@ -2582,6 +2716,9 @@ async function submitCurrentWord() {
       renderWordSlots();
       clearWordFeedback();
       syncLettersUI();
+      if (document.activeElement === dom.btnLetterSubmit) {
+        dom.btnLetterSubmit.blur();
+      }
     } else if (currentRaw.length > 0) {
       showWordFeedback('⚠ Mínimo 5 letras', 'warn');
     }
@@ -2648,6 +2785,9 @@ async function submitCurrentWord() {
   state.accentArmed = false;
   renderWordSlots();
   syncLettersUI();
+  if (document.activeElement === dom.btnLetterSubmit) {
+    dom.btnLetterSubmit.blur();
+  }
 }
 
 function renderFoundWords() {
@@ -2671,7 +2811,7 @@ function renderFoundWords() {
 }
 
 function syncLettersUI() {
-  const roundEnded = state.timerEnabled && state.timeLeft === 0;
+  const roundEnded = isLettersRoundClosedNow();
   const btns = dom.letterTiles.querySelectorAll('.letter-tile[data-letter-id]');
   for (const btn of btns) {
     const id = Number(btn.dataset.letterId);
@@ -2750,42 +2890,24 @@ function syncLettersUI() {
   }
   dom.btnLetterBackspace.disabled = roundEnded || state.phase === 'dealing' || draftLen === 0;
 
-  let isShorterReplace = false;
-  let isSubstituting = false;
-  let submitLabel = 'Registrar palabra';
-  if (state.phase === 'dealing' || roundEnded) {
-    dom.btnLetterSubmit.disabled = true;
-  } else if (state.liveValidateWords || !state.timerEnabled) {
-    dom.btnLetterSubmit.disabled = draftLen < 5;
-  } else if (state.lockedWord) {
-    const oldLen = state.lockedWord.length;
-    if (draftLen >= 5) {
-      submitLabel = `Sustituir ${oldLen} por ${draftLen} letras`;
-      isSubstituting = true;
-      isShorterReplace = draftLen < oldLen;
-      dom.btnLetterSubmit.disabled = false;
-    } else {
-      dom.btnLetterSubmit.disabled = true;
-    }
-  } else {
-    dom.btnLetterSubmit.disabled = draftLen < 5;
-  }
+  const action = getLettersPrimaryAction();
+  lettersFinishGuard.syncActionKind(action.kind, performance.now());
+
+  dom.btnLetterSubmit.disabled = !action.enabled;
   if (dom.lettersSubmitLabel) {
-    dom.lettersSubmitLabel.textContent = submitLabel;
+    dom.lettersSubmitLabel.textContent = action.label;
   }
   if (dom.lettersSubmitIconPath) {
     dom.lettersSubmitIconPath.setAttribute(
       'd',
-      isSubstituting ? UI_ICON_PATHS.swap : UI_ICON_PATHS.bookmark
+      UI_ICON_PATHS[action.icon] || UI_ICON_PATHS.bookmark
     );
   }
-  dom.btnLetterSubmit.classList.toggle('is-warn-submit', isShorterReplace);
-  dom.btnLetterSubmit.setAttribute(
-    'aria-label',
-    isShorterReplace
-      ? `${submitLabel} (palabra más corta que la registrada)`
-      : submitLabel
-  );
+  dom.btnLetterSubmit.classList.toggle('is-warn-submit', action.isShorterReplace);
+  dom.btnLetterSubmit.classList.toggle('is-finish-submit', action.kind === 'finish');
+  dom.btnLetterSubmit.setAttribute('aria-label', action.ariaLabel);
+  dom.btnLetterSubmit.title =
+    action.kind === 'finish' ? 'Finalizar ronda' : 'Registrar palabra (Enter)';
 
   if (!state.wordFeedbackActive) {
     syncLettersHintLine();
@@ -2797,6 +2919,7 @@ function syncLettersUI() {
       state.foundWords.length > 0 ||
       Boolean(state.lockedWord) ||
       Boolean(state.rejectedWord) ||
+      Boolean(state.lettersCloseReason) ||
       (state.timerEnabled && state.timeLeft < getRoundSeconds());
     dom.btnRoundReset.disabled = state.phase === 'dealing' || !hasLetterActivity;
   }
@@ -2959,8 +3082,8 @@ function syncPhaseUI() {
     dom.vowelPromptWrapper.classList.toggle('is-open', isVowelPick);
   }
 
-  // Cabecera de tiempo unificada para Cifras y Letras (sin reloj duplicado)
-  dom.numbersHero.hidden = false;
+  // Cabecera de tiempo unificada para Cifras y Letras (en cierre manual de Letras se oculta sin reservar altura)
+  dom.numbersHero.hidden = isLetters && state.lettersCloseReason === 'manual';
   dom.numbersTargetStage.hidden = isLetters;
   dom.numbersBoard.hidden = isLetters;
   dom.lettersBoard.hidden = !isLetters || lettersResultMode;
@@ -3033,6 +3156,7 @@ function syncPhaseUI() {
       state.foundWords.length > 0 ||
       Boolean(state.lockedWord) ||
       Boolean(state.rejectedWord) ||
+      Boolean(state.lettersCloseReason) ||
       (state.timerEnabled && state.timeLeft < getRoundSeconds());
     dom.btnRoundReset.disabled = isDealing || !hasLetterActivity;
   } else {
@@ -3040,8 +3164,7 @@ function syncPhaseUI() {
   }
 
   // Bottom right button label & primary CTA emphasis when a Solo round finishes
-  const lettersFinished =
-    isLetters && (state.lettersRevealed || (state.phase === 'playing' && state.timerEnabled && state.timeLeft === 0));
+  const lettersFinished = isLettersRoundClosedNow();
   const roundOverSolo = state.mode === 'solo' && (isLetters ? lettersFinished : numbersFinished);
   dom.btnPrimaryRound.classList.toggle('is-round-cta', roundOverSolo);
 
@@ -3070,7 +3193,12 @@ function handleCircleClick() {
     return;
   }
 
-  if (state.phase === 'dealing' || state.phase === 'vowel-pick' || state.exactReached || state.numbersAbandoned) {
+  if (
+    state.phase === 'dealing' ||
+    state.phase === 'vowel-pick' ||
+    isNumbersRoundFinished() ||
+    isLettersRoundClosedNow()
+  ) {
     return;
   }
 
@@ -3500,13 +3628,16 @@ function updateTimerVisual() {
   const ratio = state.timerEnabled ? Math.max(0, state.timeLeft / totalSec) : 1;
 
   const lettersResultMode = getLettersResultModeNow();
+  const lettersClosedManually = isLetters && state.lettersCloseReason === 'manual';
+  dom.numbersHero.hidden = lettersClosedManually;
   dom.numbersTimerFill.style.transform = `scaleX(${ratio})`;
   dom.numbersTimerFill.classList.remove('is-warning', 'is-urgent', 'is-exact', 'is-paused');
-  dom.numbersTimerTrack.hidden = !state.timerEnabled;
-  dom.btnNumbersPause.hidden = !state.timerEnabled || lettersResultMode;
+  dom.numbersTimerTrack.hidden = !state.timerEnabled || lettersClosedManually;
+  dom.btnNumbersPause.hidden = !state.timerEnabled || lettersResultMode || lettersClosedManually;
 
   const isFinished = isLetters
     ? state.phase === 'dealing' ||
+      Boolean(state.lettersCloseReason) ||
       state.lettersRevealed ||
       (state.timerEnabled && state.timeLeft === 0)
     : state.phase === 'dealing' ||
@@ -3664,21 +3795,14 @@ function finalizeRoundOnTimeUp({ playAudio = true } = {}) {
 
   if (state.discipline === 'letters') {
     // Descartar cualquier previsualización en curso antes de evaluar y blindar pointerup tardío
+    state.lettersCloseReason = 'timeout';
+    lettersFinishGuard.reset();
+    submitPressFromPointer = false;
     cancelLetterGesture({ suppressClick: true, fromTimeUp: true });
     state.letterUndoDraft = null;
     syncPhaseUI();
     syncLettersUI();
-    if (!state.liveValidateWords && !state.lettersRevealed) {
-      const currentRaw = state.wordSlots.map((s) => s.char).join('');
-      const candidate = state.lockedWord || (currentRaw.length >= 5 ? currentRaw : '');
-      if (candidate) {
-        evaluateDeferredWord(candidate, { playFailAudio: playAudio });
-      } else {
-        announceLettersMaxOnTimeUp({ playFailAudio: playAudio });
-      }
-    } else {
-      announceLettersMaxOnTimeUp({ playFailAudio: playAudio });
-    }
+    evaluateClosedLettersRound({ reason: 'timeout', playAudio });
   } else if (state.discipline === 'numbers' && !state.exactReached) {
     renderNumbersOps();
     celebrateOptimalApproximationOnTimeUp();
@@ -3803,7 +3927,13 @@ function captureSession(discipline, mode) {
           ? state.foundWords.length > 0 || state.timeLeft < totalSec
           : state.steps.length > 0 || state.timeLeft < totalSec;
       savedPhase = hasProgress ? 'paused' : 'welcome';
-    } else if (savedPhase === 'playing' && !state.exactReached && state.timeLeft > 0) {
+    } else if (
+      savedPhase === 'playing' &&
+      !state.exactReached &&
+      !state.lettersCloseReason &&
+      !state.lettersRevealed &&
+      state.timeLeft > 0
+    ) {
       savedPhase = 'paused';
     }
   }
@@ -3825,6 +3955,7 @@ function captureSession(discipline, mode) {
     foundWords: state.foundWords.map((w) => ({ ...w })),
     lockedWord: state.lockedWord,
     lettersRevealed: state.lettersRevealed,
+    lettersCloseReason: state.lettersCloseReason,
     accentArmed: false,
     timeLeft: state.timeLeft,
     remainingMs: state.remainingMs,
@@ -3857,7 +3988,10 @@ function restoreSession(snap) {
   state.foundWords = (snap.foundWords || []).map((w) => ({ ...w }));
   state.lockedWord = snap.lockedWord || '';
   state.lettersRevealed = Boolean(snap.lettersRevealed);
+  state.lettersCloseReason = snap.lettersCloseReason || null;
   state.lettersChecking = false;
+  lettersFinishGuard.reset();
+  submitPressFromPointer = false;
   state.wasLettersResultMode = false;
   state.lettersResultGuardUntil = 0;
   state.accentArmed = false;
@@ -4649,7 +4783,13 @@ function handleGlobalKeydown(e) {
     }
     if (key === 'Enter') {
       e.preventDefault();
-      if (!e.repeat) submitCurrentWord();
+      if (!e.repeat && !isAnyModalDialogOpen()) {
+        const action = getLettersPrimaryAction();
+        // Enter global solo registra o sustituye; con borrador vacío nunca finaliza
+        if (action.enabled && (action.kind === 'register' || action.kind === 'substitute')) {
+          submitCurrentWord({ fromKeyboardEnter: true });
+        }
+      }
       return;
     }
     if (key === 'Escape') {
@@ -5070,7 +5210,20 @@ function bindEvents() {
   dom.btnLetterAccent.addEventListener('click', handleAccentButton);
   dom.btnLetterBackspace.addEventListener('click', removeLastLetter);
   dom.btnLetterClear.addEventListener('click', () => clearCurrentWord());
-  dom.btnLetterSubmit.addEventListener('click', submitCurrentWord);
+  dom.btnLetterSubmit.addEventListener('pointerdown', () => {
+    const action = getLettersPrimaryAction();
+    lettersFinishGuard.beginPress(action.kind, state.roundToken, performance.now());
+    submitPressFromPointer = true;
+  });
+  dom.btnLetterSubmit.addEventListener('pointercancel', () => {
+    lettersFinishGuard.clearPress();
+    submitPressFromPointer = false;
+  });
+  dom.btnLetterSubmit.addEventListener('click', () => {
+    const fromPointer = submitPressFromPointer;
+    submitPressFromPointer = false;
+    handleLettersSubmitActivation({ fromPointer });
+  });
 
   dom.lettersLiveForm.addEventListener('submit', handleLettersLiveSubmit);
   for (const evName of ['paste', 'copy', 'cut', 'drop', 'contextmenu']) {
