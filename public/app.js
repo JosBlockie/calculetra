@@ -117,7 +117,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.5.31';
+const APP_VERSION = '1.5.32';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -167,6 +167,7 @@ const state = {
   // Timer & UI state
   timerEnabled: true,
   soundEnabled: true,
+  uiSoundsEnabled: true,
   timerRunning: false,
   timeLeft: NUMBERS_SECONDS,
   remainingMs: NUMBERS_SECONDS * 1000,
@@ -331,6 +332,7 @@ const dom = {
   settingsDialog: document.getElementById('settings-dialog'),
   themeBtns: Array.from(document.querySelectorAll('[data-theme-choice]')),
   settingInfiniteTime: document.getElementById('setting-infinite-time'),
+  settingUiSounds: document.getElementById('setting-ui-sounds'),
   settingAskVowels: document.getElementById('setting-ask-vowels'),
   settingLiveValidate: document.getElementById('setting-live-validate'),
   settingAccents: document.getElementById('setting-accents'),
@@ -629,6 +631,56 @@ function playGoChime() {
   );
 }
 
+function playUiTap(kind = 'tile', { force = false } = {}) {
+  if (!state.soundEnabled && !force) return;
+  if (!state.uiSoundsEnabled && !force) return;
+  if (kind === 'op') {
+    playSfx(
+      'ui:op',
+      () =>
+        synthTone({
+          duration: 0.03,
+          freqStart: 880,
+          freqEnd: 700,
+          wave: 'sine',
+          volume: 0.14,
+          attack: 0.002,
+        }),
+      { force }
+    );
+    return;
+  }
+  if (kind === 'back') {
+    playSfx(
+      'ui:back',
+      () =>
+        synthTone({
+          duration: 0.028,
+          freqStart: 440,
+          freqEnd: 330,
+          wave: 'triangle',
+          volume: 0.12,
+          attack: 0.002,
+        }),
+      { force }
+    );
+    return;
+  }
+  playSfx(
+    'ui:tile',
+    () =>
+      synthTone({
+        duration: 0.032,
+        freqStart: 620,
+        freqEnd: 460,
+        wave: 'triangle',
+        volume: 0.16,
+        attack: 0.002,
+      }),
+    { force }
+  );
+}
+
 function playTick(secondsLeft, profileOverride = null, force = false, ticOverride = null) {
   const profile = profileOverride || state.soundProfile;
   const isTic = ticOverride !== null ? ticOverride : secondsLeft % 2 === 0;
@@ -728,6 +780,10 @@ function loadPreferences() {
   if (savedSound !== null) {
     state.soundEnabled = savedSound === 'true';
   }
+  const savedUiSounds = localStorage.getItem('calc-cifras-ui-sounds');
+  if (savedUiSounds !== null) {
+    state.uiSoundsEnabled = savedUiSounds === 'true';
+  }
   syncSoundUI();
   state.soundProfile = 'arcade';
 
@@ -771,6 +827,9 @@ function applyTheme(theme, persist = true) {
 
 function syncSettingsUI() {
   dom.settingInfiniteTime.checked = state.infiniteTime;
+  if (dom.settingUiSounds) {
+    dom.settingUiSounds.checked = state.uiSoundsEnabled;
+  }
   dom.settingAskVowels.checked = state.askVowelsEachRound;
   dom.settingLiveValidate.checked = state.liveValidateWords;
   dom.settingAccents.checked = state.requireAccents;
@@ -1840,6 +1899,7 @@ function handleGlobalLetterPointerUp(e) {
       );
       if (res.ok && res.changed) {
         clearWordFeedback();
+        playUiTap('tile');
         state.letterTiles = res.letterTiles;
         state.wordSlots = res.wordSlots;
         state.letterUndoDraft = null;
@@ -1857,6 +1917,7 @@ function handleGlobalLetterPointerUp(e) {
       const res = moveLetterSlotInDraft(state.wordSlots, g.slotIndex, finalIndex);
       if (res.ok && res.changed) {
         clearWordFeedback();
+        playUiTap('tile');
         state.wordSlots = res.wordSlots;
         state.lettersDraftRev++;
         renderWordSlots();
@@ -1873,6 +1934,7 @@ function handleGlobalLetterPointerUp(e) {
     const res = returnLetterSlotToRack(state.letterTiles, state.wordSlots, g.slotIndex);
     if (res.ok && res.changed) {
       clearWordFeedback();
+      playUiTap('back');
       state.accentArmed = false;
       state.letterTiles = res.letterTiles;
       state.wordSlots = res.wordSlots;
@@ -1932,6 +1994,7 @@ function handleLetterTileClick(tileId, forcedChar = null) {
 
   state.wordSlots.push({ tileId: tile.id, char: charToAdd });
   state.lettersDraftRev++;
+  playUiTap('tile');
   renderWordSlots();
   syncLettersUI();
 }
@@ -1948,6 +2011,7 @@ function handleWordSlotClick(slotIndex) {
     slot.char = toggleVowelAccent(slot.char);
     state.accentArmed = false;
     state.lettersDraftRev++;
+    playUiTap('op');
     renderWordSlots();
     syncLettersUI();
     return;
@@ -1961,6 +2025,7 @@ function handleWordSlotClick(slotIndex) {
     if (tile) tile.used = false;
   }
   state.lettersDraftRev++;
+  playUiTap('back');
   renderWordSlots();
   syncLettersUI();
 }
@@ -1973,6 +2038,7 @@ function toggleWordSlotAccent(slotIndex) {
   slot.char = toggleVowelAccent(slot.char);
   state.accentArmed = false;
   state.lettersDraftRev++;
+  playUiTap('op');
   renderWordSlots();
   syncLettersUI();
 }
@@ -1981,6 +2047,7 @@ function handleAccentButton() {
   if (state.phase !== 'playing' || state.discipline !== 'letters') return;
   cancelLetterGesture({ suppressClick: false });
   clearWordFeedback();
+  playUiTap('op');
 
   const last = state.wordSlots[state.wordSlots.length - 1];
   if (last && isAccentableVowel(last.char) && !state.accentArmed) {
@@ -2006,6 +2073,7 @@ function removeLastLetter() {
   const tile = state.letterTiles.find((t) => t.id === popped.tileId);
   if (tile) tile.used = false;
   state.lettersDraftRev++;
+  playUiTap('back');
   renderWordSlots();
   syncLettersUI();
 }
@@ -2969,22 +3037,26 @@ function handleTileClick(tileId) {
 
   if (state.selectedA === tileId && !state.selectedOp) {
     state.selectedA = null;
+    playUiTap('back');
     syncUI();
     return;
   }
 
   if (state.selectedA === tileId && state.selectedOp) {
     state.selectedOp = null;
+    playUiTap('back');
     syncUI();
     return;
   }
 
   if (state.selectedA === null || state.selectedOp === null) {
     state.selectedA = tileId;
+    playUiTap('tile');
     syncUI();
     return;
   }
 
+  playUiTap('tile');
   executeOperation(state.selectedA, state.selectedOp, tileId);
 }
 
@@ -3009,6 +3081,7 @@ function handleOperatorClick(op) {
   }
 
   state.selectedOp = state.selectedOp === op ? null : op;
+  playUiTap('op');
   syncUI();
 }
 
@@ -4826,6 +4899,16 @@ function bindEvents() {
   // Settings modal events
   for (const btn of dom.themeBtns) {
     btn.addEventListener('click', () => applyTheme(btn.dataset.themeChoice));
+  }
+
+  if (dom.settingUiSounds) {
+    dom.settingUiSounds.addEventListener('change', () => {
+      state.uiSoundsEnabled = dom.settingUiSounds.checked;
+      localStorage.setItem('calc-cifras-ui-sounds', String(state.uiSoundsEnabled));
+      if (state.uiSoundsEnabled && state.soundEnabled) {
+        playUiTap('tile');
+      }
+    });
   }
 
   dom.settingInfiniteTime.addEventListener('change', () => {
