@@ -117,7 +117,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.5.30';
+const APP_VERSION = '1.5.31';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -2342,11 +2342,22 @@ async function evaluateDeferredWord(wordToCheck, { playFailAudio = false } = {})
     if (check.reason === 'accent') {
       const suggestionUp = check.suggestion.toUpperCase();
       const maxHint = maxLen > 0 ? ` En esta tirada el techo era de ${maxLen} letras.` : '';
+      const rawLower = rawWord.toLowerCase();
+      const sugHasAccent = stripAccents(check.suggestion) !== check.suggestion;
+      const rawHasAccent = stripAccents(rawLower) !== rawLower;
+      let accentTitle = '¡Ay, la tilde iba en otra letra!';
+      let accentBody = `Se escribe «${suggestionUp}».${maxHint}`;
+      if (!sugHasAccent) {
+        accentTitle = '¡Ay, sobraba la tilde!';
+        accentBody = `«${suggestionUp}» se escribe sin tilde.${maxHint}`;
+      } else if (!rawHasAccent) {
+        accentTitle = '¡Ay, faltaba la tilde!';
+      }
       showPresenterVerdict({
         presenter: 'helena',
         variant: 'warn',
-        title: '¡Ay, se escapó por la tilde!',
-        body: `Se escribe «${suggestionUp}».${maxHint}`,
+        title: accentTitle,
+        body: accentBody,
         raeWord: check.suggestion,
         showSolveBtn: false,
       });
