@@ -127,7 +127,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.5.40';
+const APP_VERSION = '1.5.41';
 const AVATAR_IMG_VERSION = '1.5.1';
 const AVATAR_URLS = {
   aitor: `/img/A.png?v=${AVATAR_IMG_VERSION}`,
