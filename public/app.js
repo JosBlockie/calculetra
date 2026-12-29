@@ -117,7 +117,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.5.32';
+const APP_VERSION = '1.5.33';
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -527,7 +527,7 @@ function buildTickSegments(profile, isTic, baseDelay = 0) {
         duration: 0.075,
         freqStart: isTic ? 880 : 659.25,
         wave: 'square',
-        volume: 0.22,
+        volume: 0.09,
         attack: 0.003,
       },
     ];
@@ -553,32 +553,32 @@ function buildTimeUpSegment(baseDelay = 0) {
     freqStart: 440,
     freqEnd: 190,
     wave: 'triangle',
-    volume: 0.46,
+    volume: 0.28,
     attack: 0.008,
   };
 }
 
 function buildExactSamples() {
   return mixSegments(0.48, [
-    { delay: 0, duration: 0.26, freqStart: 523.25, wave: 'sine', volume: 0.32 },
-    { delay: 0.075, duration: 0.28, freqStart: 659.25, wave: 'sine', volume: 0.32 },
-    { delay: 0.15, duration: 0.32, freqStart: 783.99, wave: 'sine', volume: 0.34 },
+    { delay: 0, duration: 0.26, freqStart: 523.25, wave: 'sine', volume: 0.24 },
+    { delay: 0.075, duration: 0.28, freqStart: 659.25, wave: 'sine', volume: 0.24 },
+    { delay: 0.15, duration: 0.32, freqStart: 783.99, wave: 'sine', volume: 0.26 },
   ]);
 }
 
 function buildFanfareSamples() {
   // Joyful 8-bit NES/Game Boy chiptune victory fanfare (square lead + triangle bass)
   return mixSegments(0.92, [
-    { delay: 0.0, duration: 0.085, freqStart: 523.25, wave: 'square', volume: 0.16, attack: 0.003 },
-    { delay: 0.085, duration: 0.085, freqStart: 659.25, wave: 'square', volume: 0.16, attack: 0.003 },
-    { delay: 0.17, duration: 0.085, freqStart: 783.99, wave: 'square', volume: 0.17, attack: 0.003 },
-    { delay: 0.255, duration: 0.14, freqStart: 1046.5, wave: 'square', volume: 0.19, attack: 0.003 },
-    { delay: 0.405, duration: 0.085, freqStart: 783.99, wave: 'square', volume: 0.16, attack: 0.003 },
-    { delay: 0.495, duration: 0.38, freqStart: 1046.5, wave: 'square', volume: 0.2, attack: 0.004 },
-    { delay: 0.495, duration: 0.36, freqStart: 659.25, wave: 'square', volume: 0.1, attack: 0.004 },
-    { delay: 0.0, duration: 0.24, freqStart: 261.63, wave: 'triangle', volume: 0.2, attack: 0.004 },
-    { delay: 0.255, duration: 0.14, freqStart: 329.63, wave: 'triangle', volume: 0.2, attack: 0.004 },
-    { delay: 0.495, duration: 0.38, freqStart: 261.63, wave: 'triangle', volume: 0.24, attack: 0.005 },
+    { delay: 0.0, duration: 0.085, freqStart: 523.25, wave: 'square', volume: 0.1, attack: 0.003 },
+    { delay: 0.085, duration: 0.085, freqStart: 659.25, wave: 'square', volume: 0.1, attack: 0.003 },
+    { delay: 0.17, duration: 0.085, freqStart: 783.99, wave: 'square', volume: 0.11, attack: 0.003 },
+    { delay: 0.255, duration: 0.14, freqStart: 1046.5, wave: 'square', volume: 0.12, attack: 0.003 },
+    { delay: 0.405, duration: 0.085, freqStart: 783.99, wave: 'square', volume: 0.1, attack: 0.003 },
+    { delay: 0.495, duration: 0.38, freqStart: 1046.5, wave: 'square', volume: 0.12, attack: 0.004 },
+    { delay: 0.495, duration: 0.36, freqStart: 659.25, wave: 'square', volume: 0.06, attack: 0.004 },
+    { delay: 0.0, duration: 0.24, freqStart: 261.63, wave: 'triangle', volume: 0.14, attack: 0.004 },
+    { delay: 0.255, duration: 0.14, freqStart: 329.63, wave: 'triangle', volume: 0.14, attack: 0.004 },
+    { delay: 0.495, duration: 0.38, freqStart: 261.63, wave: 'triangle', volume: 0.16, attack: 0.005 },
   ]);
 }
 
@@ -625,7 +625,7 @@ function playGoChime() {
       duration: 0.26,
       freqStart: 987.77,
       wave: 'sine',
-      volume: 0.42,
+      volume: 0.24,
       attack: 0.005,
     })
   );
@@ -643,7 +643,7 @@ function playUiTap(kind = 'tile', { force = false } = {}) {
           freqStart: 880,
           freqEnd: 700,
           wave: 'sine',
-          volume: 0.14,
+          volume: 0.18,
           attack: 0.002,
         }),
       { force }
@@ -659,7 +659,7 @@ function playUiTap(kind = 'tile', { force = false } = {}) {
           freqStart: 440,
           freqEnd: 330,
           wave: 'triangle',
-          volume: 0.12,
+          volume: 0.16,
           attack: 0.002,
         }),
       { force }
@@ -674,7 +674,7 @@ function playUiTap(kind = 'tile', { force = false } = {}) {
         freqStart: 620,
         freqEnd: 460,
         wave: 'triangle',
-        volume: 0.16,
+        volume: 0.2,
         attack: 0.002,
       }),
     { force }
