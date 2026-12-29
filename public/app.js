@@ -268,8 +268,16 @@ const dom = {
   lettersCheckingStatus: document.getElementById('letters-checking-status'),
   lettersResultRack: document.getElementById('letters-result-rack'),
   lettersDraftCount: document.getElementById('letters-draft-count'),
+  lettersDraftCountSr: document.getElementById('letters-draft-count-sr'),
+  lettersSavedBadge: document.getElementById('letters-saved-badge'),
+  lettersSavedMeta: document.getElementById('letters-saved-meta'),
+  lettersSavedWord: document.getElementById('letters-saved-word'),
   lettersClearIcon: document.getElementById('letters-clear-icon'),
+  lettersClearIconPath: document.getElementById('letters-clear-icon-path'),
   lettersClearLabel: document.getElementById('letters-clear-label'),
+  lettersAccentLabel: document.getElementById('letters-accent-label'),
+  lettersSubmitIconPath: document.getElementById('letters-submit-icon-path'),
+  lettersSubmitLabel: document.getElementById('letters-submit-label'),
   wordBar: document.getElementById('word-bar'),
   wordSlots: document.getElementById('word-slots'),
   wordDropCaret: document.getElementById('word-drop-caret'),
@@ -286,7 +294,6 @@ const dom = {
 
   numbersHero: document.getElementById('numbers-hero'),
   numbersTargetStage: document.getElementById('numbers-target-stage'),
-  lettersStatusLine: document.getElementById('letters-status-line'),
   numbersTimerLabel: document.getElementById('numbers-timer-label'),
   numbersTimerTrack: document.getElementById('numbers-timer-track'),
   numbersTimerFill: document.getElementById('numbers-timer-fill'),
@@ -323,6 +330,8 @@ const dom = {
   btnSolve: document.getElementById('btn-solve'),
   btnRoundReset: document.getElementById('btn-round-reset'),
   btnPrimaryRound: document.getElementById('btn-primary-round'),
+  btnPrimaryRoundIconPath: document.getElementById('btn-primary-round-icon-path'),
+  btnPrimaryRoundLabel: document.getElementById('btn-primary-round-label'),
 
   toast: document.getElementById('toast'),
   updateBanner: document.getElementById('update-banner'),
@@ -917,11 +926,43 @@ function hidePresenterVerdict() {
   dom.verdictWrapper.classList.remove('is-open');
 }
 
+const UI_ICON_PATHS = {
+  trash: 'M3 6H21M9 6V3H15V6M5 6L6 21H18L19 6M10 10V17M14 10V17',
+  undo: 'M9 14L4 9L9 4M4 9H15A5 5 0 0 1 15 19H12',
+  bookmark: 'M6 3H18V21L12 17L6 21Z',
+  swap: 'M3 7H21L17 3M21 17H3L7 21',
+  next: 'M3 12H21M14 5L21 12L14 19',
+  pencil: 'M16.5 3.5L20.5 7.5L8 20H4V16L16.5 3.5Z',
+  yes: 'M3 12L9 18L21 5',
+  no: 'M5 5L19 19M19 5L5 19',
+};
+
+function createVerdictStatusSvg(isValid) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2.1');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.classList.add('verdict-status-icon', isValid ? 'is-valid' : 'is-invalid');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', isValid ? UI_ICON_PATHS.yes : UI_ICON_PATHS.no);
+  svg.appendChild(path);
+  return svg;
+}
+
 function showPresenterVerdict({
   presenter,
   variant = 'info',
-  title,
-  body,
+  title = '',
+  body = '',
+  verdictWord = '',
+  wordStatus = '',
+  accentHeadline = '',
+  accentCorrection = '',
   showSolveBtn = false,
   solveLabel = 'Ver solución →',
   raeWord = '',
@@ -932,9 +973,60 @@ function showPresenterVerdict({
   const isHelena = presenter === 'helena';
   dom.verdictAvatar.className = `presenter-avatar is-md ${isHelena ? 'is-helena' : 'is-david'}`;
   dom.verdictAvatarImg.src = isHelena ? `/img/H.png?v=${APP_VERSION}` : `/img/D.png?v=${APP_VERSION}`;
-  dom.verdictCard.className = `verdict-card is-${variant}`;
-  dom.verdictTitle.textContent = title;
-  dom.verdictBody.textContent = body;
+  dom.verdictCard.className = `verdict-card is-${variant}${isHelena ? ' is-letters-verdict' : ''}`;
+
+  dom.verdictTitle.innerHTML = '';
+  if (isHelena && verdictWord && wordStatus) {
+    const line = document.createElement('span');
+    line.className = 'verdict-word-line';
+    const isValid = wordStatus === 'valid';
+    line.appendChild(createVerdictStatusSvg(isValid));
+
+    const sr = document.createElement('span');
+    sr.className = 'sr-only';
+    sr.textContent = isValid
+      ? 'Válida: '
+      : wordStatus === 'accent'
+        ? 'Error de acentuación: '
+        : 'No encontrada en el diccionario: ';
+    line.appendChild(sr);
+
+    const wordSpan = document.createElement('span');
+    wordSpan.className = 'verdict-word-text';
+    wordSpan.textContent = verdictWord.toUpperCase();
+    line.appendChild(wordSpan);
+
+    if (isValid && raeWord) {
+      const a = document.createElement('a');
+      a.className = 'verdict-rae-pill';
+      a.href = `https://dle.rae.es/${encodeURIComponent(raeWord.toLowerCase())}`;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.setAttribute('aria-label', `Consultar ${raeWord.toUpperCase()} en la RAE`);
+      a.textContent = 'RAE ↗';
+      line.appendChild(a);
+    }
+    dom.verdictTitle.appendChild(line);
+  } else {
+    dom.verdictTitle.textContent = title;
+  }
+
+  dom.verdictBody.innerHTML = '';
+  if (accentHeadline) {
+    const strong = document.createElement('strong');
+    strong.textContent = accentHeadline;
+    dom.verdictBody.appendChild(strong);
+    if (accentCorrection) {
+      dom.verdictBody.appendChild(document.createElement('br'));
+      dom.verdictBody.appendChild(document.createTextNode(accentCorrection));
+    }
+    dom.verdictBody.hidden = false;
+  } else if (body) {
+    dom.verdictBody.textContent = body;
+    dom.verdictBody.hidden = false;
+  } else {
+    dom.verdictBody.hidden = true;
+  }
 
   dom.verdictActions.innerHTML = '';
   if (retryLabel && typeof onRetry === 'function') {
@@ -953,7 +1045,7 @@ function showPresenterVerdict({
     btn.addEventListener('click', openSolverModal);
     dom.verdictActions.appendChild(btn);
   }
-  if (raeWord) {
+  if (!isHelena && raeWord) {
     const a = document.createElement('a');
     a.className = 'verdict-chip-btn';
     a.href = `https://dle.rae.es/${encodeURIComponent(raeWord.toLowerCase())}`;
@@ -2170,7 +2262,7 @@ function renderWordSlots() {
   if (state.wordSlots.length === 0) {
     const ph = document.createElement('span');
     ph.className = 'word-placeholder';
-    ph.textContent = 'Elige una letra';
+    ph.textContent = state.accentArmed ? 'Elige una vocal para acentuar' : 'Elige una letra';
     dom.wordSlots.appendChild(ph);
     return;
   }
@@ -2202,19 +2294,10 @@ function renderWordSlots() {
   });
 }
 
-function getLettersDefaultHint() {
-  const roundEnded = state.timerEnabled && state.timeLeft === 0;
-  if (roundEnded || state.lettersRevealed) return '';
-  if (state.letterUndoDraft) return 'Borrador vacío. Puedes recuperarlo.';
-  if (state.accentArmed) return 'Elige la vocal que quieres acentuar.';
-  if (!state.liveValidateWords && state.lockedWord) return 'Solo cuenta la palabra registrada.';
-  if (state.wordSlots.length > 0) return 'Toca una letra de tu palabra para quitarla.';
-  return 'Cada ficha se puede usar una vez.';
-}
-
 function syncLettersHintLine() {
   if (state.wordFeedbackActive) return;
-  dom.wordFeedback.textContent = getLettersDefaultHint();
+  dom.wordFeedback.textContent = '';
+  dom.wordFeedback.hidden = true;
   dom.wordFeedback.classList.remove('is-ok', 'is-pending', 'is-warn', 'is-error');
 }
 
@@ -2224,6 +2307,7 @@ function showWordFeedback(msg, tone = 'error', { persist = false } = {}) {
     tone === true ? 'valid' : tone === false ? 'error' : tone;
   state.wordFeedbackActive = true;
   dom.wordFeedback.textContent = msg;
+  dom.wordFeedback.hidden = !msg;
   dom.wordFeedback.classList.toggle('is-ok', resolvedTone === 'valid');
   dom.wordFeedback.classList.toggle('is-pending', resolvedTone === 'pending');
   dom.wordFeedback.classList.toggle('is-warn', resolvedTone === 'warn');
@@ -2257,14 +2341,28 @@ function getMaxPossibleLetterLength() {
   return getLettersTopSolutions(1).bestLength || 0;
 }
 
+function formatLettersDistanceCopy(len, maxLen) {
+  if (maxLen > 0) {
+    const diff = maxLen - len;
+    if (diff <= 0) {
+      return `¡${len} letras! Has llegado al máximo.`;
+    }
+    return diff === 1
+      ? '¡A una letra del máximo!'
+      : `¡A ${diff} letras del máximo!`;
+  }
+  return 'Palabra válida en el diccionario.';
+}
+
 function celebrateIfMaxLetters(canonical, { isFinalResult = false } = {}) {
   const maxLen = getMaxPossibleLetterLength();
   if (maxLen > 0 && canonical.length >= maxLen) {
     showPresenterVerdict({
       presenter: 'helena',
       variant: 'celebrate',
-      title: '¡Palabra máxima, bravo!',
-      body: `«${canonical.toUpperCase()}» tiene ${canonical.length} letras; no se podía formar ninguna más larga.`,
+      verdictWord: canonical,
+      wordStatus: 'valid',
+      body: `¡${canonical.length} letras! Has llegado al máximo.`,
       raeWord: canonical,
       showSolveBtn: !isFinalResult,
       solveLabel: 'Ver otras máximas →',
@@ -2290,9 +2388,9 @@ async function announceLettersMaxOnTimeUp({ playFailAudio = false } = {}) {
       state.lettersRevealed = true;
       showPresenterVerdict({
         presenter: 'helena',
-        variant: 'warn',
-        title: 'No hemos podido comprobar la ronda',
-        body: 'No hemos podido cargar nuestro diccionario. Inténtalo de nuevo.',
+        variant: 'neutral',
+        title: 'No he podido comprobarla.',
+        body: 'Comprueba tu conexión y vuelve a intentarlo.',
         retryLabel: 'Reintentar',
         onRetry: () => announceLettersMaxOnTimeUp({ playFailAudio: false }),
       });
@@ -2304,14 +2402,8 @@ async function announceLettersMaxOnTimeUp({ playFailAudio = false } = {}) {
   if (token !== state.roundToken || state.discipline !== 'letters') return;
   state.lettersChecking = false;
   state.lettersRevealed = true;
-  const top = getLettersTopSolutions(3);
+  const top = getLettersTopSolutions(1);
   const maxLen = top.bestLength || 0;
-  if (maxLen <= 0) {
-    syncPhaseUI();
-    syncLettersUI();
-    return;
-  }
-  const sampleBest = top.words[0] ? top.words[0].toUpperCase() : '';
 
   clearWordFeedback();
 
@@ -2320,37 +2412,24 @@ async function announceLettersMaxOnTimeUp({ playFailAudio = false } = {}) {
       (acc, cur) => (cur.length > acc.length ? cur : acc),
       state.foundWords[0]
     );
-    const diff = maxLen - best.length;
-    if (diff <= 0) {
-      showPresenterVerdict({
-        presenter: 'helena',
-        variant: 'celebrate',
-        title: `¡Máximo posible (${maxLen} letras)!`,
-        body: `Con «${best.word.toUpperCase()}» alcanzaste el techo de esta tirada.`,
-        raeWord: best.word,
-        showSolveBtn: false,
-      });
-    } else {
-      const ex = sampleBest ? ` (como «${sampleBest}»)` : '';
-      showPresenterVerdict({
-        presenter: 'helena',
-        variant: 'info',
-        title: `¡Buena palabra «${best.word.toUpperCase()}» (${best.length} letras)!`,
-        body: `Te quedaste a ${diff} del máximo de ${maxLen} letras${ex}.`,
-        raeWord: best.word,
-        showSolveBtn: false,
-      });
-    }
+    showPresenterVerdict({
+      presenter: 'helena',
+      variant: 'celebrate',
+      verdictWord: best.word,
+      wordStatus: 'valid',
+      body: formatLettersDistanceCopy(best.length, maxLen),
+      raeWord: best.word,
+      showSolveBtn: false,
+    });
   } else {
     if (playFailAudio) {
       playTimeUp();
     }
-    const ex = sampleBest ? `, como «${sampleBest}»` : '';
     showPresenterVerdict({
       presenter: 'helena',
-      variant: 'warn',
-      title: '¡Tiempo! Sin palabra registrada',
-      body: `En esta tirada se podía llegar hasta ${maxLen} letras${ex}.`,
+      variant: 'neutral',
+      title: 'Se acabó el tiempo.',
+      body: 'No registraste ninguna palabra.',
       showSolveBtn: false,
     });
   }
@@ -2378,9 +2457,9 @@ async function evaluateDeferredWord(wordToCheck, { playFailAudio = false } = {})
       clearWordFeedback();
       showPresenterVerdict({
         presenter: 'helena',
-        variant: 'warn',
-        title: 'No hemos podido comprobar tu palabra',
-        body: `Conservamos «${rawWord.toUpperCase()}». Inténtalo de nuevo cuando vuelva la conexión.`,
+        variant: 'neutral',
+        title: 'No he podido comprobarla.',
+        body: `Conservamos «${rawWord.toUpperCase()}». Comprueba tu conexión y vuelve a intentarlo.`,
         retryLabel: 'Reintentar',
         onRetry: () => evaluateDeferredWord(rawWord),
       });
@@ -2397,9 +2476,8 @@ async function evaluateDeferredWord(wordToCheck, { playFailAudio = false } = {})
   stopTimer();
   clearWordFeedback();
 
-  const top = getLettersTopSolutions(3);
+  const top = getLettersTopSolutions(1);
   const maxLen = top.bestLength || 0;
-  const sampleBest = top.words[0] ? top.words[0].toUpperCase() : '';
   const check = validateWord(rawWord, { requireAccents: state.requireAccents });
 
   if (!check.valid) {
@@ -2409,37 +2487,33 @@ async function evaluateDeferredWord(wordToCheck, { playFailAudio = false } = {})
     state.rejectedWord = { word: rawWord.toUpperCase(), reason: check.reason };
     if (check.reason === 'accent') {
       const suggestionUp = check.suggestion.toUpperCase();
-      const maxHint = maxLen > 0 ? ` En esta tirada el techo era de ${maxLen} letras.` : '';
       const rawLower = rawWord.toLowerCase();
       const sugHasAccent = stripAccents(check.suggestion) !== check.suggestion;
       const rawHasAccent = stripAccents(rawLower) !== rawLower;
-      let accentTitle = '¡Ay, la tilde iba en otra letra!';
-      let accentBody = `Se escribe «${suggestionUp}».${maxHint}`;
+      let accentHeadline = '¡Ay, la tilde iba en otra letra!';
+      let accentCorrection = `Se escribe «${suggestionUp}».`;
       if (!sugHasAccent) {
-        accentTitle = '¡Ay, sobraba la tilde!';
-        accentBody = `«${suggestionUp}» se escribe sin tilde.${maxHint}`;
+        accentHeadline = '¡Ay, sobraba la tilde!';
+        accentCorrection = `«${suggestionUp}» se escribe sin tilde.`;
       } else if (!rawHasAccent) {
-        accentTitle = '¡Ay, faltaba la tilde!';
+        accentHeadline = '¡Ay, faltaba la tilde!';
       }
       showPresenterVerdict({
         presenter: 'helena',
         variant: 'warn',
-        title: accentTitle,
-        body: accentBody,
-        raeWord: check.suggestion,
+        verdictWord: rawWord,
+        wordStatus: 'accent',
+        accentHeadline,
+        accentCorrection,
         showSolveBtn: false,
       });
     } else {
-      const ex = sampleBest ? ` (como «${sampleBest}»)` : '';
       showPresenterVerdict({
         presenter: 'helena',
         variant: 'warn',
-        title: 'No encontramos esta palabra en nuestro diccionario',
-        body:
-          maxLen > 0
-            ? `«${rawWord.toUpperCase()}» no figura en nuestro diccionario. En esta tirada había palabras de hasta ${maxLen} letras${ex}.`
-            : `«${rawWord.toUpperCase()}» no figura en nuestro diccionario.`,
-        raeWord: rawWord,
+        verdictWord: rawWord,
+        wordStatus: 'invalid',
+        body: 'No la encuentro en el diccionario.',
         showSolveBtn: false,
       });
     }
@@ -2456,17 +2530,12 @@ async function evaluateDeferredWord(wordToCheck, { playFailAudio = false } = {})
   const isMax = celebrateIfMaxLetters(canonical, { isFinalResult: true });
   if (!isMax) {
     playExactChime();
-    const diff = maxLen > 0 ? maxLen - canonical.length : 0;
-    const ex = sampleBest ? ` (como «${sampleBest}»)` : '';
-    const body =
-      maxLen > 0 && diff > 0
-        ? `Te quedaste a ${diff} del máximo de ${maxLen} letras${ex}.`
-        : 'Palabra válida en nuestro diccionario.';
     showPresenterVerdict({
       presenter: 'helena',
-      variant: 'info',
-      title: `¡«${canonical.toUpperCase()}» es válida (${canonical.length} letras)!`,
-      body,
+      variant: 'celebrate',
+      verdictWord: canonical,
+      wordStatus: 'valid',
+      body: formatLettersDistanceCopy(canonical.length, maxLen),
       raeWord: canonical,
       showSolveBtn: false,
     });
@@ -2612,71 +2681,113 @@ function syncLettersUI() {
     btn.disabled = tile.used || roundEnded || state.phase === 'dealing';
   }
 
-  dom.lettersDraftCount.textContent = `Tu palabra · ${state.wordSlots.length}/10`;
+  const draftLen = state.wordSlots.length;
+  dom.lettersDraftCount.textContent = `Tu palabra · ${draftLen}/10`;
+  if (dom.lettersDraftCountSr) {
+    dom.lettersDraftCountSr.textContent = `Tu palabra · ${draftLen} de 10 letras`;
+  }
+
+  // Cabecera estable del tablero: alterna entre contador y chapa de palabra registrada / mejor válida (0 px de salto)
+  let badgeLabel = '';
+  let badgeWord = '';
+  let badgeLen = 0;
+  if (!state.liveValidateWords && state.lockedWord) {
+    badgeLabel = 'Registrada';
+    badgeWord = state.lockedWord.toUpperCase();
+    badgeLen = state.lockedWord.length;
+  } else if (state.liveValidateWords && state.foundWords.length > 0) {
+    const best = state.foundWords.reduce(
+      (acc, cur) => (cur.length > acc.length ? cur : acc),
+      state.foundWords[0]
+    );
+    badgeLabel = 'Mejor válida';
+    badgeWord = best.word.toUpperCase();
+    badgeLen = best.length;
+  }
+
+  if (badgeWord) {
+    dom.lettersDraftCount.hidden = true;
+    dom.lettersSavedBadge.hidden = false;
+    dom.lettersSavedMeta.innerHTML = `${badgeLabel} · <span class="letters-saved-len-full">${badgeLen} letras</span><span class="letters-saved-len-compact" aria-hidden="true">${badgeLen}</span>`;
+    dom.lettersSavedWord.textContent = badgeWord;
+  } else {
+    dom.lettersDraftCount.hidden = false;
+    dom.lettersSavedBadge.hidden = true;
+  }
 
   const canUndo =
     !roundEnded &&
     state.phase === 'playing' &&
-    state.wordSlots.length === 0 &&
+    draftLen === 0 &&
     Boolean(state.letterUndoDraft && state.letterUndoDraft.length > 0);
   dom.btnLetterClear.disabled =
-    roundEnded || state.phase === 'dealing' || (state.wordSlots.length === 0 && !canUndo);
+    roundEnded || state.phase === 'dealing' || (draftLen === 0 && !canUndo);
   dom.btnLetterClear.classList.toggle('is-undo', canUndo);
-  dom.lettersClearIcon.hidden = canUndo;
+  if (dom.lettersClearIconPath) {
+    dom.lettersClearIconPath.setAttribute(
+      'd',
+      canUndo ? UI_ICON_PATHS.undo : UI_ICON_PATHS.trash
+    );
+  }
   dom.lettersClearLabel.textContent = canUndo ? 'Deshacer' : 'Borrar todo';
   dom.btnLetterClear.setAttribute(
     'aria-label',
-    canUndo ? 'Deshacer borrado' : 'Borrar todo'
+    canUndo ? 'Deshacer borrado del borrador' : 'Borrar todo el borrador'
   );
-  dom.btnLetterClear.title = canUndo ? 'Deshacer borrado' : 'Borrar todo (Esc)';
+  dom.btnLetterClear.title = canUndo ? 'Deshacer borrado del borrador' : 'Borrar todo el borrador (Esc)';
 
   dom.btnLetterAccent.classList.toggle('is-armed', state.accentArmed);
   dom.btnLetterAccent.setAttribute('aria-pressed', String(state.accentArmed));
   dom.btnLetterAccent.disabled = roundEnded || state.phase === 'dealing';
-  dom.btnLetterBackspace.disabled = roundEnded || state.phase === 'dealing' || state.wordSlots.length === 0;
+  if (dom.lettersAccentLabel) {
+    dom.lettersAccentLabel.textContent = state.accentArmed ? 'Elige vocal' : 'Tilde';
+  }
+  if (draftLen === 0) {
+    const ph = dom.wordSlots.querySelector('.word-placeholder');
+    if (ph) {
+      ph.textContent = state.accentArmed ? 'Elige una vocal para acentuar' : 'Elige una letra';
+    }
+  }
+  dom.btnLetterBackspace.disabled = roundEnded || state.phase === 'dealing' || draftLen === 0;
 
   let isShorterReplace = false;
+  let isSubstituting = false;
+  let submitLabel = 'Registrar palabra';
   if (state.phase === 'dealing' || roundEnded) {
-    dom.btnLetterSubmit.textContent = 'Registrar palabra';
     dom.btnLetterSubmit.disabled = true;
   } else if (state.liveValidateWords || !state.timerEnabled) {
-    dom.btnLetterSubmit.textContent = 'Registrar palabra';
-    dom.btnLetterSubmit.disabled = state.wordSlots.length < 5;
+    dom.btnLetterSubmit.disabled = draftLen < 5;
   } else if (state.lockedWord) {
     const oldLen = state.lockedWord.length;
-    const newLen = state.wordSlots.length;
-    if (newLen >= 5) {
-      dom.btnLetterSubmit.textContent = `Sustituir ${oldLen} por ${newLen} letras`;
-      isShorterReplace = newLen < oldLen;
+    if (draftLen >= 5) {
+      submitLabel = `Sustituir ${oldLen} por ${draftLen} letras`;
+      isSubstituting = true;
+      isShorterReplace = draftLen < oldLen;
       dom.btnLetterSubmit.disabled = false;
     } else {
-      dom.btnLetterSubmit.textContent = 'Registrar palabra';
       dom.btnLetterSubmit.disabled = true;
     }
   } else {
-    dom.btnLetterSubmit.textContent = 'Registrar palabra';
-    dom.btnLetterSubmit.disabled = state.wordSlots.length < 5;
+    dom.btnLetterSubmit.disabled = draftLen < 5;
+  }
+  if (dom.lettersSubmitLabel) {
+    dom.lettersSubmitLabel.textContent = submitLabel;
+  }
+  if (dom.lettersSubmitIconPath) {
+    dom.lettersSubmitIconPath.setAttribute(
+      'd',
+      isSubstituting ? UI_ICON_PATHS.swap : UI_ICON_PATHS.bookmark
+    );
   }
   dom.btnLetterSubmit.classList.toggle('is-warn-submit', isShorterReplace);
+  dom.btnLetterSubmit.setAttribute(
+    'aria-label',
+    isShorterReplace
+      ? `${submitLabel} (palabra más corta que la registrada)`
+      : submitLabel
+  );
 
-  // Advertencia en ámbar sin diálogo si el borrador es más corto que la palabra ya registrada
-  if (isShorterReplace) {
-    const draft = state.wordSlots.map((s) => s.char).join('');
-    showWordFeedback(
-      `⚠ «${draft}» (${draft.length}) es más corta que «${state.lockedWord.toUpperCase()}» (${state.lockedWord.length})`,
-      'warn',
-      { persist: true }
-    );
-  } else if (
-    !state.liveValidateWords &&
-    state.timerEnabled &&
-    state.phase === 'playing' &&
-    state.timeLeft > 0 &&
-    state.lockedWord &&
-    dom.wordBar.classList.contains('is-warn')
-  ) {
-    clearWordFeedback();
-  } else {
+  if (!state.wordFeedbackActive) {
     syncLettersHintLine();
   }
 
@@ -2851,7 +2962,6 @@ function syncPhaseUI() {
   // Cabecera de tiempo unificada para Cifras y Letras (sin reloj duplicado)
   dom.numbersHero.hidden = false;
   dom.numbersTargetStage.hidden = isLetters;
-  dom.lettersStatusLine.hidden = !isLetters || lettersResultMode;
   dom.numbersBoard.hidden = isLetters;
   dom.lettersBoard.hidden = !isLetters || lettersResultMode;
   dom.lettersCheckingStatus.hidden = !(isLetters && state.lettersChecking);
@@ -2936,10 +3046,14 @@ function syncPhaseUI() {
   dom.btnPrimaryRound.classList.toggle('is-round-cta', roundOverSolo);
 
   if (state.mode === 'live') {
-    dom.btnPrimaryRound.textContent = 'Editar';
+    if (dom.btnPrimaryRoundLabel) dom.btnPrimaryRoundLabel.textContent = 'Editar';
+    if (dom.btnPrimaryRoundIconPath) dom.btnPrimaryRoundIconPath.setAttribute('d', UI_ICON_PATHS.pencil);
     dom.btnPrimaryRound.title = isLetters ? 'Editar letras del programa' : 'Editar cifras del programa';
   } else {
-    dom.btnPrimaryRound.textContent = isLetters ? 'Nueva' : (roundOverSolo ? 'Nueva ronda' : 'Nueva');
+    if (dom.btnPrimaryRoundLabel) {
+      dom.btnPrimaryRoundLabel.textContent = isLetters ? 'Nueva' : (roundOverSolo ? 'Nueva ronda' : 'Nueva');
+    }
+    if (dom.btnPrimaryRoundIconPath) dom.btnPrimaryRoundIconPath.setAttribute('d', UI_ICON_PATHS.next);
     dom.btnPrimaryRound.title = isLetters ? 'Nuevas letras (N)' : 'Nueva cifra (N)';
   }
 
@@ -3307,30 +3421,6 @@ function updateBestStatus() {
   }
 
   if (state.discipline === 'letters') {
-    const roundEnded = state.timerEnabled && state.timeLeft === 0;
-    // Evitar repetir el veredicto de Helena al acabar la ronda (mantiene altura fija 0 px)
-    if (state.lettersRevealed || (roundEnded && !state.liveValidateWords)) {
-      dom.lettersStatusLine.textContent = '';
-      return;
-    }
-    if (!state.liveValidateWords) {
-      if (state.lockedWord) {
-        dom.lettersStatusLine.textContent = `Registrada: ${state.lockedWord.toUpperCase()} · ${state.lockedWord.length} letras`;
-      } else {
-        dom.lettersStatusLine.textContent = 'Forma la palabra más larga';
-      }
-      return;
-    }
-    // Modo entrenamiento con validación inmediata: conserva mejor palabra válida
-    if (state.foundWords.length > 0) {
-      const best = state.foundWords.reduce(
-        (acc, cur) => (cur.length > acc.length ? cur : acc),
-        state.foundWords[0]
-      );
-      dom.lettersStatusLine.textContent = `Mejor válida: ${best.word.toUpperCase()} · ${best.length} letras`;
-      return;
-    }
-    dom.lettersStatusLine.textContent = 'Forma la palabra más larga';
     return;
   }
 

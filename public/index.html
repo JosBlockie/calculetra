@@ -387,8 +387,7 @@
             </div>
           </div>
 
-          <!-- Línea estable de estado de Letras (nunca tapada por avisos del borrador) -->
-          <div id="letters-status-line" class="letters-status-line" aria-live="polite" hidden>Forma la palabra más larga</div>
+          <!-- Espacio de estado reservado eliminado en Letras v3.1 (la palabra registrada vive en la cabecera del tablero) -->
         </section>
 
     <!-- Escena C: Bocadillo de veredicto de David (Cifras) o Helena (Letras) al finalizar la ronda -->
@@ -488,13 +487,25 @@
         </section>
       </div>
 
-      <!-- Mesa de Letras (10 fichas, tildes, vaciar/deshacer y validación) -->
+      <!-- Mesa de Letras (10 fichas, tildes, borrar todo/deshacer y registro) -->
       <section class="card board-card letters-board-v2" id="letters-board" hidden aria-label="Mesa de letras">
         <div class="letters-draft-head">
-          <strong id="letters-draft-count" class="letters-draft-count">Tu palabra · 0/10</strong>
-          <button type="button" id="btn-letter-clear" class="letters-clear-btn" aria-label="Borrar todo" disabled title="Borrar todo (Esc)">
-            <svg id="letters-clear-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>
+          <div class="letters-draft-status">
+            <strong id="letters-draft-count" class="letters-draft-count">Tu palabra · 0/10</strong>
+            <span id="letters-draft-count-sr" class="sr-only" aria-live="polite">Tu palabra · 0 de 10 letras</span>
+            <div id="letters-saved-badge" class="letters-saved-badge" hidden aria-live="polite">
+              <svg class="letters-saved-icon" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M6 3H18V21L12 17L6 21Z"/>
+              </svg>
+              <div class="letters-saved-text">
+                <small id="letters-saved-meta" class="letters-saved-meta"></small>
+                <b id="letters-saved-word" class="letters-saved-word"></b>
+              </div>
+            </div>
+          </div>
+          <button type="button" id="btn-letter-clear" class="letters-clear-btn" aria-label="Borrar todo el borrador" disabled title="Borrar todo el borrador (Esc)">
+            <svg id="letters-clear-icon" class="letters-clear-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path id="letters-clear-icon-path" d="M3 6H21M9 6V3H15V6M5 6L6 21H18L19 6M10 10V17M14 10V17"/>
             </svg>
             <span id="letters-clear-label">Borrar todo</span>
           </button>
@@ -510,21 +521,24 @@
         <div class="letters-controls">
           <button type="button" id="btn-letter-accent" class="action-btn accent-btn" aria-pressed="false" title="Poner o quitar tilde (´)">
             <span class="accent-glyph" aria-hidden="true">´</span>
-            <span>Tilde</span>
+            <span id="letters-accent-label">Tilde</span>
           </button>
-          <button type="button" id="btn-letter-backspace" class="action-btn" disabled title="Borrar última letra (Retroceso)">
+          <button type="button" id="btn-letter-backspace" class="action-btn letters-backspace-btn" disabled title="Borrar última letra (Retroceso)">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M2 12l6-8h14v16H8zM11 9l6 6m0-6l-6 6"/>
+              <path d="M2 12L8 4H22V20H8ZM11 9L17 15M11 15L17 9"/>
             </svg>
             <span>Borrar</span>
           </button>
         </div>
 
         <button type="button" id="btn-letter-submit" class="btn btn-primary letter-submit-btn" disabled title="Registrar palabra (Enter)">
-          Registrar palabra
+          <svg id="letters-submit-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path id="letters-submit-icon-path" d="M6 3H18V21L12 17L6 21Z"/>
+          </svg>
+          <span id="letters-submit-label">Registrar palabra</span>
         </button>
 
-        <div id="word-feedback" class="word-feedback letters-hint-line" role="status" aria-live="polite"></div>
+        <div id="word-feedback" class="word-feedback-toast" role="status" aria-live="polite" hidden></div>
       </section>
 
       <!-- Estado asíncrono de validación fuera del panel oculto (carga / comprobación) -->
@@ -554,13 +568,22 @@
       <!-- Barra inferior simétrica en ambos juegos: Solución · Reiniciar · Nueva/Editar -->
       <div id="bottom-actions" class="bottom-actions is-triple">
         <button type="button" id="btn-solve" class="btn btn-outline-accent" title="Ver solución (S)">
-          Solución
+          <svg class="bottom-action-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2 12Q12 -3 22 12Q12 27 2 12ZM15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12"/>
+          </svg>
+          <span>Solución</span>
         </button>
         <button type="button" id="btn-round-reset" class="btn btn-outline-accent" title="Reiniciar ronda y reloj (R)">
-          Reiniciar
+          <svg class="bottom-action-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 5V11H9M3 11A9 9 0 1 1 5 18"/>
+          </svg>
+          <span>Reiniciar</span>
         </button>
         <button type="button" id="btn-primary-round" class="btn btn-outline-accent is-primary-outline" title="Nueva cifra (N)">
-          Nueva
+          <svg class="bottom-action-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path id="btn-primary-round-icon-path" d="M3 12H21M14 5L21 12L14 19"/>
+          </svg>
+          <span id="btn-primary-round-label">Nueva</span>
         </button>
       </div>
 
