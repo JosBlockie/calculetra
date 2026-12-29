@@ -4772,9 +4772,8 @@ kbd {
   background: rgba(var(--accent-rgb), 0.19);
 }
 
-@media (max-height: 520px) {
+@media (max-height: 600px), (max-width: 360px) {
   .numbers-pause-overlay {
-    align-items: flex-start;
     padding: 8px;
   }
   .numbers-pause-card {
@@ -4791,6 +4790,12 @@ kbd {
     min-height: 44px;
     padding: 8px 12px;
     font-size: 0.86rem;
+  }
+}
+
+@media (max-height: 520px) {
+  .numbers-pause-overlay {
+    align-items: flex-start;
   }
 }
 

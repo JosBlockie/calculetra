@@ -3734,8 +3734,8 @@ function updateTimerVisual() {
   dom.numbersTimerTrack.hidden = !state.timerEnabled || lettersClosedManually || numbersClosedManually;
   dom.btnNumbersPause.hidden = isFinished || isDealing || lettersResultMode || lettersClosedManually;
 
-  if (dom.btnPauseIconPause) dom.btnPauseIconPause.hidden = !state.timerEnabled;
-  if (dom.btnPauseIconOptions) dom.btnPauseIconOptions.hidden = state.timerEnabled;
+  if (dom.btnPauseIconPause) dom.btnPauseIconPause.toggleAttribute('hidden', !state.timerEnabled);
+  if (dom.btnPauseIconOptions) dom.btnPauseIconOptions.toggleAttribute('hidden', state.timerEnabled);
 
   dom.btnNumbersPause.disabled = isFinished || isDealing;
   if (!state.timerEnabled) {
