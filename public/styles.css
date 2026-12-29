@@ -4658,6 +4658,11 @@ kbd {
 }
 
 /* Menú único de ronda (Pausa / Opciones), acotado al área de juego */
+.play-stage-wrap.is-round-menu-open,
+.play-stage-wrap:has(.numbers-pause-overlay:not([hidden])) {
+  min-height: min(370px, calc(100dvh - 180px));
+}
+
 .numbers-pause-overlay {
   position: absolute;
   inset: -4px -8px;
@@ -4665,7 +4670,7 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 14px;
+  padding: 12px;
   border-radius: 24px;
   background: rgba(20, 19, 17, 0.34);
   overflow-y: auto;

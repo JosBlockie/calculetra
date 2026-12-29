@@ -125,7 +125,24 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.5.36';
+const APP_VERSION = '1.5.37';
+const AVATAR_IMG_VERSION = '1.5.1';
+const AVATAR_URLS = {
+  aitor: `/img/A.png?v=${AVATAR_IMG_VERSION}`,
+  david: `/img/D.png?v=${AVATAR_IMG_VERSION}`,
+  helena: `/img/H.png?v=${AVATAR_IMG_VERSION}`,
+};
+
+function preloadPresenterAvatars() {
+  for (const url of Object.values(AVATAR_URLS)) {
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = url;
+    if (typeof img.decode === 'function') {
+      img.decode().catch(() => {});
+    }
+  }
+}
 const SMALL_DECK = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10];
 const LARGE_DECK = [25, 50, 75, 100];
 const FULL_DECK = [...SMALL_DECK, ...LARGE_DECK]; // 24 fichas oficiales
@@ -1056,7 +1073,10 @@ function showPresenterVerdict({
   if (!dom.verdictWrapper) return;
   const isHelena = presenter === 'helena';
   dom.verdictAvatar.className = `presenter-avatar is-md ${isHelena ? 'is-helena' : 'is-david'}`;
-  dom.verdictAvatarImg.src = isHelena ? `/img/H.png?v=${APP_VERSION}` : `/img/D.png?v=${APP_VERSION}`;
+  const targetAvatarUrl = isHelena ? AVATAR_URLS.helena : AVATAR_URLS.david;
+  if (dom.verdictAvatarImg.getAttribute('src') !== targetAvatarUrl) {
+    dom.verdictAvatarImg.src = targetAvatarUrl;
+  }
   dom.verdictCard.className = `verdict-card is-${variant}${isHelena ? ' is-letters-verdict' : ''}`;
 
   dom.verdictTitle.innerHTML = '';
@@ -3177,6 +3197,7 @@ function syncPhaseUI() {
 
   dom.playArea.classList.toggle('is-blurred', isPaused);
   dom.playArea.toggleAttribute('inert', isPaused);
+  dom.playArea.parentElement?.classList.toggle('is-round-menu-open', isPaused);
   document.body.classList.toggle('is-scroll-locked', isPaused);
 
   // Menú único de ronda (Pausa con reloj / Opciones sin reloj), acotado al tablero
@@ -5519,6 +5540,7 @@ function consumeHashRoute() {
 cleanReloadQueryParam();
 loadPreferences();
 preloadAudioAssets();
+preloadPresenterAvatars();
 setupDialogs();
 bindEvents();
 prepareWelcomeBoard();
