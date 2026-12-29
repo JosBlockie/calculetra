@@ -485,33 +485,6 @@ code {
   gap: 10px;
 }
 
-.guide-footer.is-floating-footer {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  max-width: none;
-  z-index: 18;
-  padding: 12px 20px calc(14px + env(safe-area-inset-bottom, 0px));
-  background: color-mix(in srgb, var(--bg) 94%, transparent);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border-top: 1px solid var(--border);
-  align-items: center;
-  text-align: center;
-  gap: 6px;
-  transform: translateY(0);
-  transition:
-    transform 175ms cubic-bezier(0.22, 1, 0.36, 1),
-    visibility 175ms;
-}
-
-.guide-footer.is-floating-footer.is-footer-hidden {
-  transform: translateY(105%);
-  pointer-events: none;
-  visibility: hidden;
-}
-
 .guide-footer-links {
   display: flex;
   flex-wrap: wrap;
