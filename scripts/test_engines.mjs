@@ -31,6 +31,7 @@ import {
   createLettersFinishGuard,
   createLiveNumbersDraft,
   createRoundClock,
+  createVisibilityLifecycleController,
   decideLiveEntryAction,
   formatRoundMenuHeader,
   getBestDerivedNumbersResult,
@@ -1104,6 +1105,301 @@ await test('formatRoundMenuHeader y getRoundMenuActions cubren reloj, singular, 
     liveLetters.map((a) => a.label),
     ['Reanudar', 'Reiniciar ronda', 'Editar letras', 'Finalizar ronda']
   );
+});
+
+console.log('\n=== 13. Ciclo de vida iOS en segundo plano (Práctica vs Directo, reloj bloqueado e idempotencia) ===');
+
+await test('Salir con 12 350 ms y volver 5 s / 20 s después en Práctica y Directo (Cifras y Letras)', () => {
+  for (const discipline of ['numbers', 'letters']) {
+    const dur = discipline === 'letters' ? 30 : 45;
+
+    // 1) Práctica: salir con 12 350 ms y volver 5 s después -> pausa exacta en 12 350 ms
+    const soloClock = createRoundClock(dur);
+    soloClock.setRemainingMs(12350);
+    soloClock.start(1000);
+    const soloLife = createVisibilityLifecycleController();
+
+    const hSolo = soloLife.onHide({
+      mode: 'solo',
+      discipline,
+      phase: 'playing',
+      timerEnabled: true,
+      isRoundFinished: false,
+      roundToken: 10,
+      clock: soloClock,
+      monoNowMs: 1000,
+      wallNowMs: 50000,
+    });
+    assert.equal(hSolo.handled, true);
+    assert.equal(hSolo.action, 'pause-solo');
+    assert.equal(hSolo.remainingMs, 12350);
+
+    const sSolo = soloLife.onShow({
+      mode: 'solo',
+      discipline,
+      phase: 'paused',
+      timerEnabled: true,
+      isRoundFinished: false,
+      roundToken: 10,
+      clock: soloClock,
+      monoNowMs: 6000,
+      wallNowMs: 55000,
+    });
+    assert.equal(sSolo.handled, true);
+    assert.equal(sSolo.action, 'preserve');
+    assert.equal(soloClock.getState().remainingMs, 12350);
+    assert.equal(soloClock.getState().running, false);
+
+    // 2) Directo: salir con 12 350 ms y volver 5 s después con reloj monotónico congelado (iPhone bloqueado)
+    const liveClockFrozen = createRoundClock(dur);
+    liveClockFrozen.setRemainingMs(12350);
+    liveClockFrozen.start(1000);
+    const liveLifeFrozen = createVisibilityLifecycleController();
+
+    const hLive = liveLifeFrozen.onHide({
+      mode: 'live',
+      discipline,
+      phase: 'playing',
+      timerEnabled: true,
+      isRoundFinished: false,
+      roundToken: 11,
+      clock: liveClockFrozen,
+      monoNowMs: 1000,
+      wallNowMs: 50000,
+    });
+    assert.equal(hLive.action, 'suspend-live');
+    assert.equal(hLive.remainingMs, 12350);
+
+    // monoNowMs sigue en 1000 (bloqueado), pero wallNowMs avanzó 5000 ms -> conserva 7 350 ms sin restar doble
+    const sLiveFrozen = liveLifeFrozen.onShow({
+      mode: 'live',
+      discipline,
+      phase: 'playing',
+      timerEnabled: true,
+      isRoundFinished: false,
+      roundToken: 11,
+      clock: liveClockFrozen,
+      monoNowMs: 1000,
+      wallNowMs: 55000,
+    });
+    assert.equal(sLiveFrozen.action, 'resume-live');
+    assert.equal(sLiveFrozen.remainingMs, 7350);
+    assert.equal(sLiveFrozen.displaySeconds, 8);
+    assert.equal(sLiveFrozen.msToNextTick, 350);
+
+    // 3) Directo cuando ambos relojes (pared y monotónico) avanzan 5 s -> NO descuenta dos veces (sigue 7 350 ms)
+    const liveClockBoth = createRoundClock(dur);
+    liveClockBoth.setRemainingMs(12350);
+    liveClockBoth.start(1000);
+    const liveLifeBoth = createVisibilityLifecycleController();
+    liveLifeBoth.onHide({
+      mode: 'live',
+      discipline,
+      phase: 'playing',
+      timerEnabled: true,
+      isRoundFinished: false,
+      roundToken: 12,
+      clock: liveClockBoth,
+      monoNowMs: 1000,
+      wallNowMs: 50000,
+    });
+    const sLiveBoth = liveLifeBoth.onShow({
+      mode: 'live',
+      discipline,
+      phase: 'playing',
+      timerEnabled: true,
+      isRoundFinished: false,
+      roundToken: 12,
+      clock: liveClockBoth,
+      monoNowMs: 6000,
+      wallNowMs: 55000,
+    });
+    assert.equal(sLiveBoth.remainingMs, 7350);
+
+    // 4) Directo con 20 s fuera -> vencimiento silencioso y cierre único
+    const liveClockExp = createRoundClock(dur);
+    liveClockExp.setRemainingMs(12350);
+    liveClockExp.start(1000);
+    const liveLifeExp = createVisibilityLifecycleController();
+    liveLifeExp.onHide({
+      mode: 'live',
+      discipline,
+      phase: 'playing',
+      timerEnabled: true,
+      isRoundFinished: false,
+      roundToken: 13,
+      clock: liveClockExp,
+      monoNowMs: 1000,
+      wallNowMs: 50000,
+    });
+    const sLiveExp = liveLifeExp.onShow({
+      mode: 'live',
+      discipline,
+      phase: 'playing',
+      timerEnabled: true,
+      isRoundFinished: false,
+      roundToken: 13,
+      clock: liveClockExp,
+      monoNowMs: 21000,
+      wallNowMs: 70000,
+    });
+    assert.equal(sLiveExp.action, 'expire-silently');
+    assert.equal(sLiveExp.remainingMs, 0);
+    assert.equal(liveClockExp.consumeEndOnce(), true);
+    assert.equal(liveClockExp.consumeEndOnce(), false);
+  }
+});
+
+await test('Pausa manual previa, sin reloj, preparación, cuenta previa, vencimiento al ocultar, duplicados y 10 ciclos', () => {
+  for (const discipline of ['numbers', 'letters']) {
+    // Pausa manual en Directo prevalece: no descuenta los 20 s fuera
+    const pausedClock = createRoundClock(30);
+    pausedClock.setRemainingMs(12350);
+    const lifePaused = createVisibilityLifecycleController();
+    const hPaused = lifePaused.onHide({
+      mode: 'live',
+      discipline,
+      phase: 'paused',
+      timerEnabled: true,
+      isRoundFinished: false,
+      roundToken: 1,
+      clock: pausedClock,
+      monoNowMs: 1000,
+      wallNowMs: 10000,
+    });
+    assert.equal(hPaused.action, 'preserve');
+    const sPaused = lifePaused.onShow({
+      mode: 'live',
+      discipline,
+      phase: 'paused',
+      timerEnabled: true,
+      isRoundFinished: false,
+      roundToken: 1,
+      clock: pausedClock,
+      monoNowMs: 21000,
+      wallNowMs: 30000,
+    });
+    assert.equal(sPaused.action, 'preserve');
+    assert.equal(pausedClock.getState().remainingMs, 12350);
+
+    // Sin reloj (Tiempo infinito): conserva estado sin pausar ni crear reloj
+    const untimedClock = createRoundClock(30);
+    const lifeUntimed = createVisibilityLifecycleController();
+    assert.equal(
+      lifeUntimed.onHide({
+        mode: 'solo',
+        discipline,
+        phase: 'playing',
+        timerEnabled: false,
+        isRoundFinished: false,
+        roundToken: 2,
+        clock: untimedClock,
+        monoNowMs: 1000,
+        wallNowMs: 10000,
+      }).action,
+      'preserve'
+    );
+
+    // Preparación / resultados / inicio -> preserve; cuenta previa (dealing) -> abort-dealing
+    for (const ph of ['welcome', 'live-setup', 'vowel-pick']) {
+      const l = createVisibilityLifecycleController();
+      assert.equal(
+        l.onHide({ mode: 'solo', discipline, phase: ph, timerEnabled: true, roundToken: 3, clock: untimedClock }).action,
+        'preserve'
+      );
+    }
+    const lifeDeal = createVisibilityLifecycleController();
+    assert.equal(
+      lifeDeal.onHide({ mode: 'solo', discipline, phase: 'dealing', timerEnabled: true, roundToken: 4, clock: untimedClock }).action,
+      'abort-dealing'
+    );
+
+    // Ocultación justo al vencer (0 ms restantes): cierra en silencio, nunca pausa
+    const expClock = createRoundClock(30);
+    expClock.setRemainingMs(500);
+    expClock.start(1000);
+    const lifeAtZero = createVisibilityLifecycleController();
+    const hZero = lifeAtZero.onHide({
+      mode: 'solo',
+      discipline,
+      phase: 'playing',
+      timerEnabled: true,
+      isRoundFinished: false,
+      roundToken: 5,
+      clock: expClock,
+      monoNowMs: 1500,
+      wallNowMs: 20000,
+    });
+    assert.equal(hZero.action, 'expire-silently');
+    assert.equal(hZero.remainingMs, 0);
+
+    // Eventos duplicados (visibilitychange + pagehide y pageshow + visibilitychange) + 10 ciclos rápidos en Directo
+    const cycleClock = createRoundClock(30);
+    cycleClock.setRemainingMs(12350);
+    cycleClock.start(1000);
+    const lifeCycles = createVisibilityLifecycleController();
+    let mono = 1000;
+    let wall = 50000;
+
+    for (let i = 0; i < 10; i++) {
+      const h1 = lifeCycles.onHide({
+        mode: 'live',
+        discipline,
+        phase: 'playing',
+        timerEnabled: true,
+        isRoundFinished: false,
+        roundToken: 6,
+        clock: cycleClock,
+        monoNowMs: mono,
+        wallNowMs: wall,
+      });
+      // Duplicado inmediato (pagehide tras visibilitychange) ignorado
+      const h2 = lifeCycles.onHide({
+        mode: 'live',
+        discipline,
+        phase: 'playing',
+        timerEnabled: true,
+        isRoundFinished: false,
+        roundToken: 6,
+        clock: cycleClock,
+        monoNowMs: mono + 50,
+        wallNowMs: wall + 50,
+      });
+      assert.equal(h1.handled, true);
+      assert.equal(h2.handled, false);
+
+      // 250 ms oculto en cada ciclo
+      mono += 250;
+      wall += 250;
+      const s1 = lifeCycles.onShow({
+        mode: 'live',
+        discipline,
+        phase: 'playing',
+        timerEnabled: true,
+        isRoundFinished: false,
+        roundToken: 6,
+        clock: cycleClock,
+        monoNowMs: mono,
+        wallNowMs: wall,
+      });
+      // Duplicado inmediato (visibilitychange tras pageshow) ignorado
+      const s2 = lifeCycles.onShow({
+        mode: 'live',
+        discipline,
+        phase: 'playing',
+        timerEnabled: true,
+        isRoundFinished: false,
+        roundToken: 6,
+        clock: cycleClock,
+        monoNowMs: mono + 10,
+        wallNowMs: wall + 10,
+      });
+      assert.equal(s1.handled, true);
+      assert.equal(s2.handled, false);
+    }
+    // 10 * 250 ms = 2 500 ms descontados -> 9 850 ms exactos
+    assert.equal(cycleClock.getState().remainingMs, 9850);
+  }
 });
 
 console.log(`\n=== Resumen motores JS ===`);

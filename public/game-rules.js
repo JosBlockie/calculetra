@@ -1070,3 +1070,210 @@ export function getLiveTargetStatus(draft) {
     error: `El objetivo debe estar entre ${MIN_TARGET} y ${MAX_TARGET}.`,
   };
 }
+
+/* ==========================================================================
+   Ciclo de vida idempotente de visibilidad (Práctica vs En directo en iOS)
+   ========================================================================== */
+
+/**
+ * Controlador puro e idempotente de entrada/salida de segundo plano:
+ * - Evita doble procesamiento cuando llegan juntos visibilitychange + pagehide/pageshow.
+ * - En Práctica con reloj corriendo: congela milisegundos exactos y pasa a pausa.
+ * - En Directo con reloj corriendo: congela callbacks mientras está oculto y al volver
+ *   descuenta una sola vez el tiempo real transcurrido (pared/monotónico), cerrando en
+ *   silencio si venció o reanudando sin ráfagas de tics atrasados.
+ * - Respeta pausa manual previa (también en Directo), modo sin tiempo, inicio, preparación,
+ *   resultados y detiene cuentas previas (dealing) sin abrir pausa ni perder selección.
+ */
+export function createVisibilityLifecycleController() {
+  let hidden = false;
+  let snapshot = null;
+
+  return {
+    isHidden() {
+      return hidden;
+    },
+    getSnapshot() {
+      return snapshot ? { ...snapshot } : null;
+    },
+    reset() {
+      hidden = false;
+      snapshot = null;
+    },
+    onHide({
+      mode = 'solo',
+      discipline = 'numbers',
+      phase = 'welcome',
+      timerEnabled = true,
+      isRoundFinished = false,
+      roundToken = 0,
+      clock = null,
+      monoNowMs = 0,
+      wallNowMs = 0,
+    } = {}) {
+      if (hidden) {
+        return {
+          handled: false,
+          action: 'already-hidden',
+          cutAudio: false,
+          cancelDrag: false,
+        };
+      }
+      hidden = true;
+
+      if (phase === 'dealing') {
+        snapshot = {
+          kind: 'dealing',
+          mode,
+          discipline,
+          roundToken,
+          wallHiddenAtMs: wallNowMs,
+          monoHiddenAtMs: monoNowMs,
+        };
+        return {
+          handled: true,
+          action: 'abort-dealing',
+          cutAudio: true,
+          cancelDrag: true,
+        };
+      }
+
+      if (phase !== 'playing' || !timerEnabled || isRoundFinished || !clock) {
+        const rem = clock ? clock.getState().remainingMs : 0;
+        snapshot = {
+          kind: 'preserve',
+          mode,
+          discipline,
+          phase,
+          roundToken,
+          remainingMs: rem,
+        };
+        return {
+          handled: true,
+          action: 'preserve',
+          remainingMs: rem,
+          cutAudio: true,
+          cancelDrag: true,
+        };
+      }
+
+      // Jugando con reloj activo: obtener ms reales exactos sin redondear a segundos
+      const remMs = clock.pause(monoNowMs);
+      if (remMs <= 0) {
+        snapshot = {
+          kind: 'expired-on-hide',
+          mode,
+          discipline,
+          roundToken,
+          remainingMs: 0,
+        };
+        return {
+          handled: true,
+          action: 'expire-silently',
+          remainingMs: 0,
+          cutAudio: true,
+          cancelDrag: true,
+        };
+      }
+
+      if (mode === 'solo') {
+        snapshot = {
+          kind: 'solo-paused',
+          mode,
+          discipline,
+          roundToken,
+          remainingMs: remMs,
+        };
+        return {
+          handled: true,
+          action: 'pause-solo',
+          remainingMs: remMs,
+          cutAudio: true,
+          cancelDrag: true,
+        };
+      }
+
+      // Directo con reloj corriendo: guardar única referencia de pared y ms restantes
+      snapshot = {
+        kind: 'live-running',
+        mode,
+        discipline,
+        roundToken,
+        remainingMsAtHide: remMs,
+        wallHiddenAtMs: wallNowMs,
+        monoHiddenAtMs: monoNowMs,
+      };
+      return {
+        handled: true,
+        action: 'suspend-live',
+        remainingMs: remMs,
+        cutAudio: true,
+        cancelDrag: true,
+      };
+    },
+    onShow({
+      mode = 'solo',
+      discipline = 'numbers',
+      phase = 'welcome',
+      timerEnabled = true,
+      isRoundFinished = false,
+      roundToken = 0,
+      clock = null,
+      monoNowMs = 0,
+      wallNowMs = 0,
+    } = {}) {
+      if (!hidden) {
+        return { handled: false, action: 'already-visible' };
+      }
+      hidden = false;
+      const snap = snapshot;
+      snapshot = null;
+
+      if (!snap || snap.roundToken !== roundToken || isRoundFinished) {
+        return { handled: true, action: 'preserve' };
+      }
+
+      if (
+        snap.kind === 'live-running' &&
+        mode === 'live' &&
+        phase === 'playing' &&
+        timerEnabled &&
+        clock
+      ) {
+        const wallDelta = Math.max(0, wallNowMs - snap.wallHiddenAtMs);
+        const monoDelta = Math.max(0, monoNowMs - snap.monoHiddenAtMs);
+        // Contempla congelación del reloj monotónico con pantalla bloqueada en iOS
+        const elapsedMs = Math.min(
+          snap.remainingMsAtHide,
+          Math.max(wallDelta, monoDelta)
+        );
+        const nextRemMs = snap.remainingMsAtHide - elapsedMs;
+
+        if (nextRemMs <= 0) {
+          return {
+            handled: true,
+            action: 'expire-silently',
+            remainingMs: 0,
+          };
+        }
+
+        clock.setRemainingMs(nextRemMs);
+        clock.start(monoNowMs);
+        const syncSnap = clock.sync(monoNowMs);
+        return {
+          handled: true,
+          action: 'resume-live',
+          remainingMs: syncSnap.remainingMs,
+          displaySeconds: syncSnap.displaySeconds,
+          msToNextTick: syncSnap.msToNextTick,
+        };
+      }
+
+      return {
+        handled: true,
+        action: 'preserve',
+        remainingMs: clock ? clock.getState().remainingMs : 0,
+      };
+    },
+  };
+}

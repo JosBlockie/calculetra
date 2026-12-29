@@ -16,6 +16,7 @@ import {
   createLettersFinishGuard,
   createLiveNumbersDraft,
   createRoundClock,
+  createVisibilityLifecycleController,
   decideLiveEntryAction,
   formatRoundMenuHeader,
   getBestDerivedNumbersResult,
@@ -975,10 +976,20 @@ const UI_ICON_PATHS = {
 };
 
 const lettersFinishGuard = createLettersFinishGuard(450);
+const visibilityLifecycle = createVisibilityLifecycleController();
 let submitPressFromPointer = false;
 let roundMenuGuardUntil = 0;
 let roundMenuOpener = null;
 let numbersQuickFinishCapture = null;
+let preDealContext = null;
+let lastDialogCloseAt = -1000;
+
+function isPageCurrentlyVisible() {
+  return (
+    !visibilityLifecycle.isHidden() &&
+    (typeof document === 'undefined' || document.visibilityState !== 'hidden')
+  );
+}
 
 function isRoundDefinitivelyFinishedNow() {
   return isRoundDefinitivelyFinished({
@@ -1331,6 +1342,11 @@ function openVowelPrompt() {
 
 function startReadyCountdown(forcedVowelChoice = null) {
   if (state.phase === 'dealing') return;
+  const originPhase = state.phase;
+  const prevFinishedSnap =
+    originPhase === 'playing' && isRoundDefinitivelyFinishedNow()
+      ? captureSession(state.discipline, state.mode)
+      : null;
   hideExactCelebration();
   cancelCountdown();
   stopTimer();
@@ -1342,9 +1358,16 @@ function startReadyCountdown(forcedVowelChoice = null) {
     state.askVowelsEachRound &&
     forcedVowelChoice === null
   ) {
+    preDealContext = null;
     openVowelPrompt();
     return;
   }
+
+  preDealContext = {
+    fromPhase: originPhase,
+    forcedVowelChoice,
+    prevFinishedSnap,
+  };
 
   if (dom.vowelPromptWrapper) {
     dom.vowelPromptWrapper.classList.remove('is-open');
@@ -1352,6 +1375,7 @@ function startReadyCountdown(forcedVowelChoice = null) {
 
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   if (reducedMotion) {
+    preDealContext = null;
     if (state.discipline === 'letters') {
       startSoloLettersRound(forcedVowelChoice);
     } else {
@@ -1365,6 +1389,38 @@ function startReadyCountdown(forcedVowelChoice = null) {
   } else {
     startSoloNumbersDeal();
   }
+}
+
+function restoreFromAbortedDeal() {
+  const ctx = preDealContext;
+  preDealContext = null;
+  cancelCountdown({ stopAudio: true });
+  stopTimer();
+  state.roundToken++;
+
+  if (
+    state.discipline === 'letters' &&
+    state.mode === 'solo' &&
+    (ctx?.fromPhase === 'vowel-pick' || (state.askVowelsEachRound && ctx?.forcedVowelChoice !== null))
+  ) {
+    state.phase = 'vowel-pick';
+    syncPhaseUI();
+    if (ctx?.forcedVowelChoice !== null && !isAnyModalDialogOpen()) {
+      const targetBtn = dom.roundVowelBtns?.find(
+        (b) => b.dataset.pickVowels === String(ctx.forcedVowelChoice)
+      );
+      requestAnimationFrame(() => targetBtn?.focus({ preventScroll: true }));
+    }
+    return;
+  }
+
+  if (ctx?.prevFinishedSnap) {
+    restoreSession(ctx.prevFinishedSnap);
+    return;
+  }
+
+  state.phase = 'welcome';
+  syncPhaseUI();
 }
 
 function startSoloNumbersDeal() {
@@ -1429,6 +1485,7 @@ function startSoloNumbersDeal() {
       dom.numbersTargetCapsule.classList.add('is-target-locked');
       playGoChime();
       triggerCapicuaPeek(target);
+      preDealContext = null;
       cancelCountdown({ stopAudio: false });
       state.phase = 'playing';
       syncPhaseUI();
@@ -1479,6 +1536,7 @@ function startSoloLettersDeal(vowelOverride = null) {
     if (elapsed >= START_AT_MS) {
       for (const btn of tileBtns) btn.classList.remove('is-deal-hidden');
       playGoChime();
+      preDealContext = null;
       cancelCountdown({ stopAudio: false });
       state.phase = 'playing';
       syncPhaseUI();
@@ -2478,7 +2536,9 @@ function celebrateIfMaxLetters(canonical, { isFinalResult = false } = {}) {
       showSolveBtn: !isFinalResult,
       solveLabel: 'Ver otras máximas →',
     });
-    playFanfare();
+    if (isPageCurrentlyVisible()) {
+      playFanfare();
+    }
     launchConfetti();
     return true;
   }
@@ -2533,7 +2593,7 @@ async function announceLettersMaxOnTimeUp({ playFailAudio = false, reason = 'tim
       showSolveBtn: false,
     });
   } else {
-    if (playFailAudio) {
+    if (playFailAudio && isPageCurrentlyVisible()) {
       playTimeUp();
     }
     showPresenterVerdict({
@@ -2592,7 +2652,7 @@ async function evaluateDeferredWord(wordToCheck, { playFailAudio = false } = {})
   const check = validateWord(rawWord, { requireAccents: state.requireAccents });
 
   if (!check.valid) {
-    if (playFailAudio) {
+    if (playFailAudio && isPageCurrentlyVisible()) {
       playTimeUp();
     }
     state.rejectedWord = { word: rawWord.toUpperCase(), reason: check.reason };
@@ -2640,7 +2700,9 @@ async function evaluateDeferredWord(wordToCheck, { playFailAudio = false } = {})
 
   const isMax = celebrateIfMaxLetters(canonical, { isFinalResult: true });
   if (!isMax) {
-    playExactChime();
+    if (isPageCurrentlyVisible()) {
+      playExactChime();
+    }
     showPresenterVerdict({
       presenter: 'helena',
       variant: 'celebrate',
@@ -3311,6 +3373,7 @@ function handleCircleClick() {
 
   roundMenuOpener = document.activeElement instanceof HTMLElement ? document.activeElement : dom.btnNumbersPause;
   roundMenuGuardUntil = performance.now() + 280;
+  clearTimeout(optimalRevealTimeout);
   stopTimer();
   cancelLetterGesture({ suppressClick: true });
   hideCapicuaPeek();
@@ -3839,7 +3902,9 @@ function celebrateOptimalApproximationOnTimeUp({ reason = 'timeout' } = {}) {
         body: `Con ${userBest} (a ${userBestDiff}) has tocado techo: no había forma de llegar al ${state.target}.`,
         showSolveBtn: false,
       });
-      playFanfare();
+      if (isPageCurrentlyVisible()) {
+        playFanfare();
+      }
       launchConfetti();
     }, 450);
     return;
@@ -4146,6 +4211,8 @@ function goHome() {
   if (state.phase === 'welcome') return;
   cancelLetterGesture({ suppressClick: false });
   state.roundToken++;
+  preDealContext = null;
+  clearTimeout(optimalRevealTimeout);
   cancelCountdown();
   stopTimer();
   hidePresenterVerdict();
@@ -4169,6 +4236,8 @@ function switchContext(nextDiscipline, nextMode, { autoStartIfFresh = false } = 
 
   cancelLetterGesture({ suppressClick: false });
   state.roundToken++;
+  preDealContext = null;
+  clearTimeout(optimalRevealTimeout);
   cancelCountdown();
   stopTimer();
   hidePresenterVerdict();
@@ -4863,6 +4932,10 @@ function handleGlobalKeydown(e) {
   }
 
   if (state.phase === 'paused') {
+    // Evita que el Escape o Espacio que acaba de cerrar un diálogo reactive una ronda en pausa
+    if (performance.now() - lastDialogCloseAt < 140) {
+      return;
+    }
     if (e.key === 'Escape') {
       e.preventDefault();
       handleCircleClick();
@@ -5063,10 +5136,13 @@ function setupDialogs() {
     });
 
     dialog.addEventListener('close', () => {
+      lastDialogCloseAt = performance.now();
       const opener = dialogOpenerMap.get(dialog);
       dialogOpenerMap.delete(dialog);
-      if (opener && opener.isConnected && !opener.disabled) {
-        opener.focus();
+      if (opener && opener.isConnected && !opener.disabled && !opener.closest('[inert]')) {
+        opener.focus({ preventScroll: true });
+      } else if (state.phase === 'paused') {
+        dom.btnPauseResume?.focus({ preventScroll: true });
       }
     });
 
@@ -5165,6 +5241,130 @@ function forceReloadApp() {
   window.location.reload();
 }
 
+function cutAudioAndTimersOnHide() {
+  clearSubTickTimeouts();
+  clearTimeout(optimalRevealTimeout);
+  stopSoundPreview();
+  clearTimeout(audioIdleTimer);
+  if (audioCtx && audioCtx.state === 'running') {
+    audioCtx.suspend().catch(() => {});
+  }
+}
+
+function handleAppVisibilityHide() {
+  const monoNow = performance.now();
+  const wallNow = Date.now();
+  const outcome = visibilityLifecycle.onHide({
+    mode: state.mode,
+    discipline: state.discipline,
+    phase: state.phase,
+    timerEnabled: state.timerEnabled,
+    isRoundFinished: isRoundDefinitivelyFinishedNow(),
+    roundToken: state.roundToken,
+    clock: state.clock,
+    monoNowMs: monoNow,
+    wallNowMs: wallNow,
+  });
+  if (!outcome.handled) return;
+
+  cutAudioAndTimersOnHide();
+  cancelLetterGesture({ suppressClick: true });
+
+  if (outcome.action === 'abort-dealing') {
+    restoreFromAbortedDeal();
+    return;
+  }
+
+  if (outcome.action === 'expire-silently') {
+    clearTimeout(state.timerInterval);
+    clearInterval(state.timerInterval);
+    state.timerInterval = null;
+    state.timerRunning = false;
+    finalizeRoundOnTimeUp({ playAudio: false });
+    return;
+  }
+
+  if (outcome.action === 'pause-solo') {
+    clearTimeout(state.timerInterval);
+    clearInterval(state.timerInterval);
+    state.timerInterval = null;
+    state.timerRunning = false;
+    state.remainingMs = outcome.remainingMs;
+    state.timeLeft = outcome.remainingMs <= 0 ? 0 : Math.ceil(outcome.remainingMs / 1000);
+    hideCapicuaPeek();
+    if (!isAnyModalDialogOpen()) {
+      roundMenuOpener = dom.btnNumbersPause;
+    }
+    roundMenuGuardUntil = monoNow + 320;
+    state.phase = 'paused';
+    syncPhaseUI();
+    return;
+  }
+
+  if (outcome.action === 'suspend-live') {
+    clearTimeout(state.timerInterval);
+    clearInterval(state.timerInterval);
+    state.timerInterval = null;
+    state.timerRunning = false;
+    state.remainingMs = outcome.remainingMs;
+    state.timeLeft = outcome.remainingMs <= 0 ? 0 : Math.ceil(outcome.remainingMs / 1000);
+  }
+}
+
+function handleAppVisibilityShow() {
+  checkForUpdates();
+  const monoNow = performance.now();
+  const wallNow = Date.now();
+  const outcome = visibilityLifecycle.onShow({
+    mode: state.mode,
+    discipline: state.discipline,
+    phase: state.phase,
+    timerEnabled: state.timerEnabled,
+    isRoundFinished: isRoundDefinitivelyFinishedNow(),
+    roundToken: state.roundToken,
+    clock: state.clock,
+    monoNowMs: monoNow,
+    wallNowMs: wallNow,
+  });
+  if (!outcome.handled) return;
+
+  if (outcome.action === 'expire-silently') {
+    clearTimeout(state.timerInterval);
+    clearInterval(state.timerInterval);
+    state.timerInterval = null;
+    state.timerRunning = false;
+    finalizeRoundOnTimeUp({ playAudio: false });
+    return;
+  }
+
+  if (outcome.action === 'resume-live') {
+    clearTimeout(state.timerInterval);
+    clearInterval(state.timerInterval);
+    state.remainingMs = outcome.remainingMs;
+    state.timeLeft = outcome.displaySeconds;
+    state.timerRunning = true;
+    updateTimerVisual();
+    if (state.discipline === 'letters') syncLettersUI();
+    else syncUI();
+    state.timerInterval = setTimeout(() => {
+      syncClockAndSchedule({ allowTickAudio: true });
+    }, outcome.msToNextTick);
+    return;
+  }
+
+  if (state.phase === 'paused') {
+    roundMenuGuardUntil = monoNow + 320;
+    syncPhaseUI();
+    if (!isAnyModalDialogOpen()) {
+      requestAnimationFrame(() => {
+        if (state.phase === 'paused' && !isAnyModalDialogOpen()) {
+          dom.btnPauseResume?.focus({ preventScroll: true });
+        }
+      });
+    }
+  }
+}
+
 async function checkForUpdates() {
   try {
     const res = await fetch(`/version.json?t=${Date.now()}`, {
@@ -5220,22 +5420,22 @@ function bindEvents() {
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
-      applyTransientAudioSession();
-      checkForUpdates();
-      // Sincronizar reloj real al volver de segundo plano sin ráfagas de tics atrasados
-      if (state.timerRunning && state.phase === 'playing') {
-        clearSubTickTimeouts();
-        syncClockAndSchedule({ allowTickAudio: false });
-      }
+      handleAppVisibilityShow();
     } else {
-      clearSubTickTimeouts();
-      if (audioCtx && audioCtx.state === 'running') {
-        audioCtx.suspend().catch(() => {});
-      }
+      handleAppVisibilityHide();
     }
   });
-  window.addEventListener('pageshow', checkForUpdates);
-  window.addEventListener('focus', checkForUpdates);
+  window.addEventListener('pagehide', () => {
+    handleAppVisibilityHide();
+  });
+  window.addEventListener('pageshow', () => {
+    handleAppVisibilityShow();
+  });
+  window.addEventListener('focus', () => {
+    if (isPageCurrentlyVisible()) {
+      checkForUpdates();
+    }
+  });
 
   dom.btnWelcomeNumbers.addEventListener('click', () => {
     switchContext('numbers', 'solo');
@@ -5524,11 +5724,6 @@ function bindEvents() {
   }, true);
   window.addEventListener('blur', () => cancelLetterGesture({ suppressClick: false }));
   window.addEventListener('orientationchange', () => cancelLetterGesture({ suppressClick: false }));
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible') {
-      cancelLetterGesture({ suppressClick: false });
-    }
-  });
 }
 
 function consumeHashRoute() {
