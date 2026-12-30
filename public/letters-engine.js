@@ -317,8 +317,6 @@ export function solveLetters(rackLetters, maxResults = 30, minLength = 5) {
     const w = allWords[i];
     const len = w.length;
     if (len < minLength || len > rackLen) continue;
-    // Pequeña poda: si ya tenemos suficientes palabras de longitud >= bestLength - 1, saltar muy cortas
-    if (bestLength >= 6 && len < bestLength - 2) continue;
 
     used.fill(0);
     let ok = true;

@@ -33,6 +33,7 @@ import {
   createGameAudioController,
   createLettersFinishGuard,
   createLiveNumbersDraft,
+  createNumbersSolutionCache,
   createRoundClock,
   createSafeStorage,
   createVisibilityLifecycleController,
@@ -2292,6 +2293,74 @@ await test('validateWord y stripAccents normalizan NFC/NFD conservando Ñ y long
   const cleaned = stripAccents(tenWithNfdEnye).toUpperCase().replace(/[^A-ZÑ]/g, '');
   assert.equal(cleaned, 'CIGUEÑAOSR');
   assert.equal(cleaned.length, 10);
+});
+
+console.log('\n=== 21. Entrega 3 · Bloque 3: soluciones completas de Letras y caché de Cifras ===');
+
+await test('solveLetters devuelve listas completas (28 para EFERENTEAE y ABOCABAMOS, 0 para XYTOOOPYEO) y caché consistente 1<->28<->30', () => {
+  loadDictionaryFromText(fs.readFileSync(WORDS_PATH, 'utf8'));
+
+  const efe28 = solveLetters([...'EFERENTEAE'], 28, 5);
+  assert.equal(efe28.bestLength, 8);
+  assert.equal(efe28.words.length, 28);
+
+  const abo28 = solveLetters([...'ABOCABAMOS'], 28, 5);
+  assert.equal(abo28.bestLength, 10);
+  assert.equal(abo28.words.length, 28);
+
+  const dead = solveLetters([...'XYTOOOPYEO'], 28, 5);
+  assert.equal(dead.bestLength, 0);
+  assert.equal(dead.words.length, 0);
+
+  // Orden creciente 1 -> 28 -> 30 y decreciente 30 -> 28 -> 1 usando la caché
+  resetDictionaryForTesting();
+  loadDictionaryFromText(fs.readFileSync(WORDS_PATH, 'utf8'));
+  const r1 = solveLetters([...'EFERENTEAE'], 1, 5);
+  const r28 = solveLetters([...'EFERENTEAE'], 28, 5);
+  const r30 = solveLetters([...'EFERENTEAE'], 30, 5);
+  assert.equal(r1.words.length, 1);
+  assert.equal(r28.words.length, 28);
+  assert.equal(r30.words.length, 30);
+  assert.equal(r28.cached, true);
+  assert.equal(r30.cached, true);
+  assert.deepEqual(r1.words, r30.words.slice(0, 1));
+  assert.deepEqual(r28.words, r30.words.slice(0, 28));
+
+  // Orden inverso 30 -> 28 -> 1 sobre ABOCABAMOS
+  const b30 = solveLetters([...'ABOCABAMOS'], 30, 5);
+  const b28 = solveLetters([...'ABOCABAMOS'], 28, 5);
+  const b1 = solveLetters([...'ABOCABAMOS'], 1, 5);
+  assert.equal(b30.words.length, 30);
+  assert.equal(b28.words.length, 28);
+  assert.equal(b1.words.length, 1);
+  assert.equal(b28.cached, true);
+  assert.equal(b1.cached, true);
+  assert.deepEqual(b1.words, b30.words.slice(0, 1));
+});
+
+await test('createNumbersSolutionCache reutiliza el cálculo de Cifras entre cierre y modal (0 cálculos extra)', () => {
+  let calls = 0;
+  const cache = createNumbersSolutionCache((nums, target) => {
+    calls++;
+    return solveNumbers(nums, target);
+  });
+
+  const first = cache.getOrSolve([100, 7, 50, 9, 3, 2], 743);
+  const second = cache.getOrSolve([2, 3, 7, 9, 50, 100], 743);
+  const third = cache.getOrSolve([100, 7, 50, 9, 3, 2], 743);
+  assert.equal(calls, 1);
+  assert.equal(first.fromCache, false);
+  assert.equal(second.fromCache, true);
+  assert.equal(third.fromCache, true);
+  assert.equal(first.exact, true);
+  assert.equal(second.bestValue, first.bestValue);
+
+  // Cambiar de tirada u objetivo recalcula
+  const other = cache.getOrSolve([1, 1, 2, 2, 3, 3], 999);
+  assert.equal(calls, 2);
+  assert.equal(other.fromCache, false);
+  assert.equal(other.exact, false);
+  assert.equal(other.bestValue, 81);
 });
 
 console.log(`\n=== Resumen motores JS ===`);

@@ -482,6 +482,37 @@ export function resolveEffectiveRoundRules(prefs = {}, mode = 'solo') {
 }
 
 /**
+ * Caché por tirada para el solucionador de Cifras (Bloque 3):
+ * reutiliza el resultado exacto/aproximado entre el cierre de ronda y la apertura
+ * del modal de solución mientras coincidan fichas originales, objetivo y opciones.
+ */
+export function createNumbersSolutionCache(solverFn) {
+  let cachedKey = '';
+  let cachedResult = null;
+  const buildKey = (baseNumbers, target, options = {}) => {
+    const sorted = Array.isArray(baseNumbers) ? baseNumbers.map(Number).sort((a, b) => a - b) : [];
+    const maxNodes = options && typeof options.maxNodes === 'number' ? options.maxNodes : 'default';
+    return `${sorted.join(',')}|${Number(target)}|${maxNodes}`;
+  };
+  return {
+    getOrSolve(baseNumbers, target, options) {
+      const key = buildKey(baseNumbers, target, options);
+      if (cachedResult && cachedKey === key) {
+        return { ...cachedResult, fromCache: true };
+      }
+      const res = options ? solverFn(baseNumbers, target, options) : solverFn(baseNumbers, target);
+      cachedKey = key;
+      cachedResult = res;
+      return { ...res, fromCache: false };
+    },
+    clear() {
+      cachedKey = '';
+      cachedResult = null;
+    },
+  };
+}
+
+/**
  * Decide si tras una comprobación asíncrona de palabra se debe limpiar el borrador (A5).
  * Solo se limpia si seguimos en la misma ronda, misma disciplina, fase activa y
  * el jugador no ha modificado el borrador desde el instante del envío.

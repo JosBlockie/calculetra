@@ -18,6 +18,7 @@ import {
   createGameAudioController,
   createLettersFinishGuard,
   createLiveNumbersDraft,
+  createNumbersSolutionCache,
   createRoundClock,
   createSafeStorage,
   createVisibilityLifecycleController,
@@ -137,6 +138,10 @@ async function closeTopLayer(dialog) {
    ========================================================================== */
 
 const APP_VERSION = '1.5.47';
+// Versión independiente del léxico: actualizar SOLO cuando cambie public/words-es.txt
+// para evitar redescargas innecesarias en cambios puramente de UI o lógica.
+const DICTIONARY_VERSION = '2026-04-rae';
+const DICTIONARY_URL = `/words-es.txt?v=${DICTIONARY_VERSION}`;
 const AVATAR_IMG_VERSION = '1.5.1';
 const AVATAR_URLS = {
   host: `/img/A.png?v=${AVATAR_IMG_VERSION}`,
@@ -967,6 +972,7 @@ const UI_ICON_PATHS = {
 
 const lettersFinishGuard = createLettersFinishGuard(450);
 const visibilityLifecycle = createVisibilityLifecycleController();
+const numbersSolutionCache = createNumbersSolutionCache(solveNumbers);
 let submitPressFromPointer = false;
 let roundMenuGuardUntil = 0;
 let roundMenuOpener = null;
@@ -1697,7 +1703,7 @@ async function checkViableLettersRack() {
 
   if (!isDictionaryLoaded()) {
     try {
-      await loadDictionary(`/words-es.txt?v=${APP_VERSION}`);
+      await loadDictionary(DICTIONARY_URL);
     } catch {
       return;
     }
@@ -1738,7 +1744,7 @@ async function checkViableLettersRack() {
 
 function ensureLettersDictionary() {
   if (isDictionaryLoaded()) return;
-  loadDictionary(`/words-es.txt?v=${APP_VERSION}`).catch(() => {
+  loadDictionary(DICTIONARY_URL).catch(() => {
     showToast('No se pudo cargar el diccionario');
   });
 }
@@ -2741,7 +2747,7 @@ async function resumeSubmittedWords() {
   if (!words.length || !state.liveValidateWords) return;
   if (!isDictionaryLoaded()) {
     try {
-      await loadDictionary(`/words-es.txt?v=${APP_VERSION}`);
+      await loadDictionary(DICTIONARY_URL);
     } catch {
       return; // Conserva los envíos hasta el reintento o el cierre.
     }
@@ -2759,7 +2765,7 @@ async function announceLettersMaxOnTimeUp({ playAudio = true, playFailAudio = nu
     state.lettersChecking = true;
     syncPhaseUI();
     try {
-      await loadDictionary(`/words-es.txt?v=${APP_VERSION}`);
+      await loadDictionary(DICTIONARY_URL);
     } catch {
       if (token !== state.roundToken) return;
       state.lettersChecking = false;
@@ -2839,7 +2845,7 @@ async function evaluateDeferredWord(wordToCheck, { playAudio = true, playFailAud
     state.lettersChecking = true;
     syncPhaseUI();
     try {
-      await loadDictionary(`/words-es.txt?v=${APP_VERSION}`);
+      await loadDictionary(DICTIONARY_URL);
     } catch {
       if (token !== state.roundToken) return;
       // Conservamos la palabra y permitimos reintentar sin penalizar al jugador
@@ -3100,7 +3106,7 @@ async function submitCurrentWord({ fromKeyboardEnter = false } = {}) {
     if (!isDictionaryLoaded()) {
       showWordFeedback('Cargando diccionario…', 'pending', { persist: true });
       try {
-        await loadDictionary(`/words-es.txt?v=${APP_VERSION}`);
+        await loadDictionary(DICTIONARY_URL);
       } catch {
         if (token !== state.roundToken || state.discipline !== 'letters') return;
         if (state.phase === 'playing' && !state.lettersCloseReason && !state.lettersRevealed) {
@@ -3352,6 +3358,7 @@ function isNumbersRoundFinished() {
 
 function loadBoard(target, numbers, { phase = 'playing', startTimer = true } = {}) {
   state.roundToken++;
+  numbersSolutionCache.clear();
   clearTimeout(optimalRevealTimeout);
   if (phase !== 'welcome') {
     gameAudio.cancelRoundSounds({ keepResult: false });
@@ -4177,7 +4184,7 @@ function celebrateOptimalApproximationOnTimeUp({ reason = 'timeout', playAudio =
   const baseNumbers = state.tiles.filter((t) => !t.isDerived).map((t) => t.value);
   if (baseNumbers.length === 0) return;
 
-  const sol = solveNumbers(baseNumbers, state.target);
+  const sol = numbersSolutionCache.getOrSolve(baseNumbers, state.target);
   const userBestRes = getBestDerivedNumbersResult(state.tiles, state.target);
   const inv = getNumbersSolverInvitation({
     target: state.target,
@@ -5164,7 +5171,7 @@ async function openSolverModal() {
     if (!isDictionaryLoaded()) {
       showToast('Cargando diccionario…');
       try {
-        await loadDictionary(`/words-es.txt?v=${APP_VERSION}`);
+        await loadDictionary(DICTIONARY_URL);
       } catch {
         if (token !== state.roundToken || reqToken !== state.solverRequestToken) return;
         showToast('No hemos podido cargar el diccionario. Inténtalo de nuevo');
@@ -5259,7 +5266,7 @@ async function openSolverModal() {
   const baseNums = state.tiles.filter((t) => !t.isDerived).map((t) => t.value);
   if (baseNums.length === 0 || !state.target) return;
 
-  const result = solveNumbers(baseNums, state.target);
+  const result = numbersSolutionCache.getOrSolve(baseNums, state.target);
 
   dom.solverSummary.classList.toggle('is-approx', !result.exact);
   if (result.exact) {
