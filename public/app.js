@@ -14,18 +14,22 @@ import {
   computeLettersInsertIndex,
   computeLettersPrimaryAction,
   computeNumbersOp,
+  countWordLetters,
   createGameAudioController,
   createLettersFinishGuard,
   createLiveNumbersDraft,
   createRoundClock,
   createVisibilityLifecycleController,
   decideLiveEntryAction,
+  formatLetterCountLabel,
   formatRoundMenuHeader,
   getBestDerivedNumbersResult,
+  getLettersSolverInvitation,
   getLiveDraftActiveSlot,
   getLiveDraftFilledCount,
   getLiveDraftRemainingDeck,
   getLiveTargetStatus,
+  getNumbersSolverInvitation,
   getRemainingDeckCounts,
   getRoundMenuActions,
   goToEditLiveTiles,
@@ -128,7 +132,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.5.44';
+const APP_VERSION = '1.5.45';
 const AVATAR_IMG_VERSION = '1.5.1';
 const AVATAR_URLS = {
   aitor: `/img/A.png?v=${AVATAR_IMG_VERSION}`,
@@ -366,7 +370,6 @@ const dom = {
   btnClearOps: document.getElementById('btn-clear-ops'),
 
   bottomActions: document.getElementById('bottom-actions'),
-  btnSolve: document.getElementById('btn-solve'),
   btnRoundReset: document.getElementById('btn-round-reset'),
   btnPrimaryRound: document.getElementById('btn-primary-round'),
   btnPrimaryRoundIconPath: document.getElementById('btn-primary-round-icon-path'),
@@ -1016,17 +1019,37 @@ function createVerdictStatusSvg(isValid) {
   return svg;
 }
 
+function createVerdictChevronSvg() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2.2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.classList.add('verdict-footer-chevron');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', 'M9 6L15 12L9 18');
+  svg.appendChild(path);
+  return svg;
+}
+
 function showPresenterVerdict({
   presenter,
   variant = 'info',
   title = '',
   body = '',
   verdictWord = '',
+  verdictNumber = null,
+  verdictMeta = '',
   wordStatus = '',
   accentHeadline = '',
   accentCorrection = '',
   showSolveBtn = false,
-  solveLabel = 'Ver solución →',
+  solveLabel = 'Ver solución',
+  solveCompactLabel = '',
   raeWord = '',
   retryLabel = '',
   onRetry = null,
@@ -1038,14 +1061,14 @@ function showPresenterVerdict({
   if (dom.verdictAvatarImg.getAttribute('src') !== targetAvatarUrl) {
     dom.verdictAvatarImg.src = targetAvatarUrl;
   }
-  dom.verdictCard.className = `verdict-card is-${variant}${isHelena ? ' is-letters-verdict' : ''}`;
+  dom.verdictCard.className = `verdict-card is-${variant}${isHelena ? ' is-letters-verdict' : ' is-numbers-verdict'}`;
 
   dom.verdictTitle.innerHTML = '';
   if (isHelena && verdictWord && wordStatus) {
-    const line = document.createElement('span');
-    line.className = 'verdict-word-line';
+    const row = document.createElement('span');
+    row.className = 'verdict-head-row';
     const isValid = wordStatus === 'valid';
-    line.appendChild(createVerdictStatusSvg(isValid));
+    row.appendChild(createVerdictStatusSvg(isValid));
 
     const sr = document.createElement('span');
     sr.className = 'sr-only';
@@ -1054,26 +1077,71 @@ function showPresenterVerdict({
       : wordStatus === 'accent'
         ? 'Error de acentuación: '
         : 'No encontrada en el diccionario: ';
-    line.appendChild(sr);
+    row.appendChild(sr);
+
+    const letterCount = countWordLetters(verdictWord);
+    const shouldStackMeta = letterCount >= 8 || !isValid;
+
+    const main = document.createElement('span');
+    main.className = `verdict-head-main${shouldStackMeta ? ' is-stacked-meta' : ''}`;
 
     const wordSpan = document.createElement('span');
     wordSpan.className = 'verdict-word-text';
     wordSpan.textContent = verdictWord.toUpperCase();
-    line.appendChild(wordSpan);
+    main.appendChild(wordSpan);
 
-    if (isValid && raeWord) {
-      const a = document.createElement('a');
-      a.className = 'verdict-rae-pill';
-      a.href = `https://dle.rae.es/${encodeURIComponent(raeWord.toLowerCase())}`;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      a.setAttribute('aria-label', `Consultar ${raeWord.toUpperCase()} en la RAE`);
-      a.textContent = 'RAE ↗';
-      line.appendChild(a);
+    if (letterCount > 0) {
+      const metaSpan = document.createElement('span');
+      metaSpan.className = 'verdict-meta';
+      const dot = document.createElement('span');
+      dot.className = 'verdict-meta-dot';
+      dot.setAttribute('aria-hidden', 'true');
+      dot.textContent = '· ';
+      metaSpan.appendChild(dot);
+      metaSpan.appendChild(document.createTextNode(formatLetterCountLabel(letterCount)));
+      main.appendChild(metaSpan);
     }
-    dom.verdictTitle.appendChild(line);
+
+    row.appendChild(main);
+    dom.verdictTitle.appendChild(row);
+  } else if (!isHelena && verdictNumber !== null && verdictNumber !== undefined) {
+    const row = document.createElement('span');
+    row.className = 'verdict-head-row';
+    if (wordStatus === 'valid') {
+      row.appendChild(createVerdictStatusSvg(true));
+      const sr = document.createElement('span');
+      sr.className = 'sr-only';
+      sr.textContent = 'Exacto: ';
+      row.appendChild(sr);
+    }
+
+    const main = document.createElement('span');
+    main.className = 'verdict-head-main';
+
+    const numSpan = document.createElement('span');
+    numSpan.className = 'verdict-word-text';
+    numSpan.textContent = String(verdictNumber);
+    main.appendChild(numSpan);
+
+    if (verdictMeta) {
+      const metaSpan = document.createElement('span');
+      metaSpan.className = 'verdict-meta';
+      const dot = document.createElement('span');
+      dot.className = 'verdict-meta-dot';
+      dot.setAttribute('aria-hidden', 'true');
+      dot.textContent = '· ';
+      metaSpan.appendChild(dot);
+      metaSpan.appendChild(document.createTextNode(verdictMeta));
+      main.appendChild(metaSpan);
+    }
+
+    row.appendChild(main);
+    dom.verdictTitle.appendChild(row);
   } else {
-    dom.verdictTitle.textContent = title;
+    const plain = document.createElement('span');
+    plain.className = 'verdict-title-plain';
+    plain.textContent = title;
+    dom.verdictTitle.appendChild(plain);
   }
 
   dom.verdictBody.innerHTML = '';
@@ -1097,28 +1165,57 @@ function showPresenterVerdict({
   if (retryLabel && typeof onRetry === 'function') {
     const retryBtn = document.createElement('button');
     retryBtn.type = 'button';
-    retryBtn.className = 'verdict-chip-btn is-accent';
+    retryBtn.className = 'verdict-footer-solve';
     retryBtn.textContent = retryLabel;
+    retryBtn.appendChild(createVerdictChevronSvg());
     retryBtn.addEventListener('click', onRetry);
     dom.verdictActions.appendChild(retryBtn);
-  }
-  if (showSolveBtn) {
+  } else if (showSolveBtn && solveLabel) {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'verdict-chip-btn is-accent';
-    btn.textContent = solveLabel;
-    btn.addEventListener('click', openSolverModal);
+    btn.id = 'verdict-solve-btn';
+    btn.className = 'verdict-footer-solve';
+    btn.title = 'Ver solución (S)';
+    const fullSpan = document.createElement('span');
+    fullSpan.className = 'verdict-solve-full';
+    fullSpan.textContent = solveLabel;
+    btn.appendChild(fullSpan);
+    if (solveCompactLabel && solveCompactLabel !== solveLabel) {
+      const compactSpan = document.createElement('span');
+      compactSpan.className = 'verdict-solve-compact';
+      compactSpan.textContent = solveCompactLabel;
+      btn.appendChild(compactSpan);
+    } else {
+      fullSpan.className = '';
+    }
+    btn.appendChild(createVerdictChevronSvg());
+    btn.addEventListener('click', () => {
+      if (performance.now() < state.lettersResultGuardUntil) return;
+      openSolverModal();
+    });
     dom.verdictActions.appendChild(btn);
   }
-  if (!isHelena && raeWord) {
+
+  if (isHelena && wordStatus === 'valid' && raeWord) {
+    if (dom.verdictActions.children.length > 0) {
+      const sep = document.createElement('span');
+      sep.className = 'verdict-footer-sep';
+      sep.setAttribute('aria-hidden', 'true');
+      dom.verdictActions.appendChild(sep);
+    }
     const a = document.createElement('a');
-    a.className = 'verdict-chip-btn';
+    a.className = 'verdict-footer-rae';
     a.href = `https://dle.rae.es/${encodeURIComponent(raeWord.toLowerCase())}`;
     a.target = '_blank';
     a.rel = 'noopener noreferrer';
-    a.textContent = `RAE «${raeWord.toUpperCase()}» ↗`;
+    a.setAttribute(
+      'aria-label',
+      `Consultar ${raeWord.toUpperCase()} en el diccionario de la RAE`
+    );
+    a.textContent = 'RAE ↗';
     dom.verdictActions.appendChild(a);
   }
+
   dom.verdictActions.hidden = dom.verdictActions.children.length === 0;
   dom.verdictWrapper.classList.add('is-open');
 }
@@ -2468,38 +2565,65 @@ function clearWordFeedback() {
 function getLettersTopSolutions(limit = 3) {
   const rack = state.letterTiles.map((t) => t.char);
   if (rack.length === 0 || !isDictionaryLoaded()) return { bestLength: 0, words: [] };
-  return solveLetters(rack, limit);
+  return solveLetters(rack, limit, 5);
 }
 
-function getMaxPossibleLetterLength() {
-  return getLettersTopSolutions(1).bestLength || 0;
+function getLettersSolverSummaryForVerdict(playerWord = '') {
+  const dictionaryLoaded = isDictionaryLoaded();
+  if (!dictionaryLoaded) {
+    return {
+      maxLength: 0,
+      invitation: getLettersSolverInvitation({ dictionaryLoaded: false }),
+    };
+  }
+  const top = getLettersTopSolutions(30);
+  const maxLength = top.bestLength || 0;
+  const maxWords = maxLength >= 5 ? top.words.filter((w) => w.length === maxLength) : [];
+  const playerLower = (playerWord || '').trim().toLowerCase();
+  const playerMatchedMax =
+    Boolean(playerLower) && maxLength >= 5 && countWordLetters(playerLower) >= maxLength;
+  const otherMaxWordsCount = playerMatchedMax
+    ? maxWords.filter((w) => w.toLowerCase() !== playerLower).length
+    : maxWords.length;
+  return {
+    maxLength,
+    invitation: getLettersSolverInvitation({
+      maxLength,
+      maxWordsCount: maxWords.length,
+      otherMaxWordsCount,
+      playerMatchedMax,
+      dictionaryLoaded: true,
+    }),
+  };
 }
 
 function formatLettersDistanceCopy(len, maxLen) {
   if (maxLen > 0) {
     const diff = maxLen - len;
     if (diff <= 0) {
-      return `¡${len} letras! Has llegado al máximo.`;
+      return '¡Has dado con la más larga!';
     }
-    return diff === 1
-      ? '¡A una letra del máximo!'
-      : `¡A ${diff} letras del máximo!`;
+    if (diff === 1) return '¡A una letra del máximo!';
+    if (diff === 2) return '¡A dos letras del máximo!';
+    return `¡A ${diff} letras del máximo!`;
   }
   return 'Palabra válida en el diccionario.';
 }
 
 function celebrateIfMaxLetters(canonical, { isFinalResult = false } = {}) {
-  const maxLen = getMaxPossibleLetterLength();
-  if (maxLen > 0 && canonical.length >= maxLen) {
+  const summary = getLettersSolverSummaryForVerdict(canonical);
+  const maxLen = summary.maxLength;
+  if (maxLen > 0 && countWordLetters(canonical) >= maxLen) {
     showPresenterVerdict({
       presenter: 'helena',
       variant: 'celebrate',
       verdictWord: canonical,
       wordStatus: 'valid',
-      body: `¡${canonical.length} letras! Has llegado al máximo.`,
+      body: '¡Has dado con la más larga!',
       raeWord: canonical,
-      showSolveBtn: !isFinalResult,
-      solveLabel: 'Ver otras máximas →',
+      showSolveBtn: isFinalResult && summary.invitation.show,
+      solveLabel: summary.invitation.label,
+      solveCompactLabel: summary.invitation.compactLabel,
     });
     if (isPageCurrentlyVisible()) {
       playFanfare();
@@ -2538,8 +2662,6 @@ async function announceLettersMaxOnTimeUp({ playFailAudio = false, reason = 'tim
   if (token !== state.roundToken || state.discipline !== 'letters') return;
   state.lettersChecking = false;
   state.lettersRevealed = true;
-  const top = getLettersTopSolutions(1);
-  const maxLen = top.bestLength || 0;
 
   clearWordFeedback();
 
@@ -2548,25 +2670,31 @@ async function announceLettersMaxOnTimeUp({ playFailAudio = false, reason = 'tim
       (acc, cur) => (cur.length > acc.length ? cur : acc),
       state.foundWords[0]
     );
+    const summary = getLettersSolverSummaryForVerdict(best.word);
     showPresenterVerdict({
       presenter: 'helena',
       variant: 'celebrate',
       verdictWord: best.word,
       wordStatus: 'valid',
-      body: formatLettersDistanceCopy(best.length, maxLen),
+      body: formatLettersDistanceCopy(countWordLetters(best.word), summary.maxLength),
       raeWord: best.word,
-      showSolveBtn: false,
+      showSolveBtn: summary.invitation.show,
+      solveLabel: summary.invitation.label,
+      solveCompactLabel: summary.invitation.compactLabel,
     });
   } else {
     if (playFailAudio && isPageCurrentlyVisible()) {
       playTimeUp();
     }
+    const summary = getLettersSolverSummaryForVerdict('');
     showPresenterVerdict({
       presenter: 'helena',
       variant: 'neutral',
-      title: reason === 'manual' ? 'Ronda finalizada.' : 'Se acabó el tiempo.',
-      body: 'No registraste ninguna palabra.',
-      showSolveBtn: false,
+      title: 'Sin palabra registrada',
+      body: reason === 'manual' ? 'Ronda finalizada.' : 'Se acabó el tiempo.',
+      showSolveBtn: summary.invitation.show,
+      solveLabel: summary.invitation.label,
+      solveCompactLabel: summary.invitation.compactLabel,
     });
   }
   syncPhaseUI();
@@ -2612,14 +2740,13 @@ async function evaluateDeferredWord(wordToCheck, { playFailAudio = false } = {})
   stopTimer();
   clearWordFeedback();
 
-  const top = getLettersTopSolutions(1);
-  const maxLen = top.bestLength || 0;
   const check = validateWord(rawWord, { requireAccents: state.requireAccents });
 
   if (!check.valid) {
     if (playFailAudio && isPageCurrentlyVisible()) {
       playTimeUp();
     }
+    const summary = getLettersSolverSummaryForVerdict('');
     state.rejectedWord = { word: rawWord.toUpperCase(), reason: check.reason };
     if (check.reason === 'accent') {
       const suggestionUp = check.suggestion.toUpperCase();
@@ -2641,7 +2768,9 @@ async function evaluateDeferredWord(wordToCheck, { playFailAudio = false } = {})
         wordStatus: 'accent',
         accentHeadline,
         accentCorrection,
-        showSolveBtn: false,
+        showSolveBtn: summary.invitation.show,
+        solveLabel: summary.invitation.label,
+        solveCompactLabel: summary.invitation.compactLabel,
       });
     } else {
       showPresenterVerdict({
@@ -2650,7 +2779,9 @@ async function evaluateDeferredWord(wordToCheck, { playFailAudio = false } = {})
         verdictWord: rawWord,
         wordStatus: 'invalid',
         body: 'No la encuentro en el diccionario.',
-        showSolveBtn: false,
+        showSolveBtn: summary.invitation.show,
+        solveLabel: summary.invitation.label,
+        solveCompactLabel: summary.invitation.compactLabel,
       });
     }
     syncPhaseUI();
@@ -2668,14 +2799,17 @@ async function evaluateDeferredWord(wordToCheck, { playFailAudio = false } = {})
     if (isPageCurrentlyVisible()) {
       playExactChime();
     }
+    const summary = getLettersSolverSummaryForVerdict(canonical);
     showPresenterVerdict({
       presenter: 'helena',
       variant: 'celebrate',
       verdictWord: canonical,
       wordStatus: 'valid',
-      body: formatLettersDistanceCopy(canonical.length, maxLen),
+      body: formatLettersDistanceCopy(countWordLetters(canonical), summary.maxLength),
       raeWord: canonical,
-      showSolveBtn: false,
+      showSolveBtn: summary.invitation.show,
+      solveLabel: summary.invitation.label,
+      solveCompactLabel: summary.invitation.compactLabel,
     });
   }
   syncPhaseUI();
@@ -3187,14 +3321,18 @@ function syncPhaseUI() {
     dom.vowelPromptWrapper.classList.toggle('is-open', isVowelPick);
   }
 
-  // Cabecera de tiempo unificada para Cifras y Letras (en cierre manual de Letras se oculta sin reservar altura)
-  dom.numbersHero.hidden = isLetters && state.lettersCloseReason === 'manual';
+  const isFinished = isRoundDefinitivelyFinishedNow();
+  const numbersResultMode = !isLetters && isFinished;
+
+  // Cabecera de tiempo unificada para Cifras y Letras: se oculta en resultados definitivos
+  dom.numbersHero.hidden = isFinished;
   dom.numbersTargetStage.hidden = isLetters;
   dom.numbersBoard.hidden = isLetters;
   dom.lettersBoard.hidden = !isLetters || lettersResultMode;
   dom.lettersCheckingStatus.hidden = !(isLetters && state.lettersChecking);
   dom.lettersResultRack.hidden = !lettersResultMode;
   dom.gameStage.classList.toggle('is-letters-result', lettersResultMode);
+  dom.gameStage.classList.toggle('is-numbers-result', numbersResultMode);
 
   if (lettersResultMode) {
     renderLettersResultRack();
@@ -3263,7 +3401,6 @@ function syncPhaseUI() {
 
   // Cierre rápido en Cifras ("Plantarme con N") y barra inferior (#bottom-actions solo en resultados definitivos)
   const isDealing = state.phase === 'dealing';
-  const isFinished = isRoundDefinitivelyFinishedNow();
   const bestDerived = !isLetters ? getBestDerivedNumbersResult(state.tiles, state.target) : null;
   const showNumbersQuickFinish = canShowNumbersQuickFinish({
     discipline: state.discipline,
@@ -3279,13 +3416,13 @@ function syncPhaseUI() {
 
   dom.bottomActions.hidden = !isFinished;
   dom.bottomActions.toggleAttribute('inert', !isFinished);
-  dom.btnSolve.disabled = isDealing || !isFinished;
   dom.btnPrimaryRound.disabled = isDealing || !isFinished;
   dom.btnRoundReset.disabled = isDealing || !isFinished;
 
   // Bottom right button label & primary CTA emphasis when a Solo round finishes
   const roundOverSolo = state.mode === 'solo' && isFinished;
   dom.btnPrimaryRound.classList.toggle('is-round-cta', roundOverSolo);
+  dom.btnPrimaryRound.classList.toggle('is-icon-right', state.mode !== 'live');
 
   if (state.mode === 'live') {
     if (dom.btnPrimaryRoundLabel) dom.btnPrimaryRoundLabel.textContent = 'Editar';
@@ -3293,7 +3430,7 @@ function syncPhaseUI() {
     dom.btnPrimaryRound.title = isLetters ? 'Editar letras del programa' : 'Editar cifras del programa';
   } else {
     if (dom.btnPrimaryRoundLabel) {
-      dom.btnPrimaryRoundLabel.textContent = 'Nueva';
+      dom.btnPrimaryRoundLabel.textContent = 'Nueva ronda';
     }
     if (dom.btnPrimaryRoundIconPath) dom.btnPrimaryRoundIconPath.setAttribute('d', UI_ICON_PATHS.next);
     dom.btnPrimaryRound.title = isLetters ? 'Nuevas letras (N)' : 'Nueva cifra (N)';
@@ -3528,13 +3665,23 @@ function executeOperation(aId, op, bId) {
     stopTimer();
     gameAudio.cancelRoundSounds({ keepResult: false });
     const usedSec = getRoundSeconds() - state.timeLeft;
+    const inv = getNumbersSolverInvitation({
+      target: state.target,
+      playerExact: true,
+      solverExact: true,
+      solverExhaustive: true,
+    });
     showPresenterVerdict({
       presenter: 'david',
       variant: 'celebrate',
-      title: '¡Exacto, buen trabajo!',
+      verdictNumber: state.target,
+      wordStatus: 'valid',
       body: state.timerEnabled
-        ? `Has clavado el ${state.target} en ${usedSec} segundos.`
-        : `Has clavado el ${state.target}.`,
+        ? `¡Lo has clavado en ${usedSec} segundos!`
+        : '¡Lo has clavado!',
+      showSolveBtn: inv.show,
+      solveLabel: inv.label,
+      solveCompactLabel: inv.compactLabel,
     });
     if (isPageCurrentlyVisible()) {
       playFanfare();
@@ -3798,7 +3945,7 @@ function updateTimerVisual() {
   const isFinished = isRoundDefinitivelyFinishedNow();
   const isDealing = state.phase === 'dealing';
 
-  dom.numbersHero.hidden = lettersClosedManually;
+  dom.numbersHero.hidden = isFinished;
   dom.numbersTimerFill.style.transform = `scaleX(${ratio})`;
   dom.numbersTimerFill.classList.remove('is-warning', 'is-urgent', 'is-exact', 'is-paused');
   dom.numbersTimerTrack.hidden = !state.timerEnabled || lettersClosedManually || numbersClosedManually;
@@ -3852,16 +3999,25 @@ function celebrateOptimalApproximationOnTimeUp({ reason = 'timeout' } = {}) {
 
   const sol = solveNumbers(baseNumbers, state.target);
   const userBestRes = getBestDerivedNumbersResult(state.tiles, state.target);
+  const inv = getNumbersSolverInvitation({
+    target: state.target,
+    playerExact: false,
+    solverExact: sol.exact,
+    solverExhaustive: sol.exhaustive,
+  });
 
   if (!userBestRes) {
     showPresenterVerdict({
       presenter: 'david',
-      variant: reason === 'manual' ? 'info' : 'warn',
-      title: reason === 'manual' ? 'Ronda finalizada' : '¡Tiempo agotado!',
-      body: sol.exact
-        ? `Se podía llegar al ${state.target} exacto.`
-        : 'No llegaste a hacer ninguna operación. Pulsa Solución si quieres ver cómo resolverla.',
-      showSolveBtn: false,
+      variant: 'info',
+      title: `Objetivo ${state.target}`,
+      body:
+        reason === 'manual'
+          ? 'Ronda finalizada sin operaciones.'
+          : 'Se acabó el tiempo sin operaciones.',
+      showSolveBtn: inv.show,
+      solveLabel: inv.label,
+      solveCompactLabel: inv.compactLabel,
     });
     return;
   }
@@ -3884,9 +4040,12 @@ function celebrateOptimalApproximationOnTimeUp({ reason = 'timeout' } = {}) {
       showPresenterVerdict({
         presenter: 'david',
         variant: 'celebrate',
-        title: '¡Aproximación óptima!',
-        body: `Con ${userBest} (a ${userBestDiff}) has tocado techo: no había forma de llegar al ${state.target}.`,
-        showSolveBtn: false,
+        verdictNumber: userBest,
+        verdictMeta: `Objetivo ${state.target}`,
+        body: `¡Aproximación óptima! Te has quedado a ${userBestDiff}.`,
+        showSolveBtn: inv.show,
+        solveLabel: inv.label,
+        solveCompactLabel: inv.compactLabel,
       });
       if (isPageCurrentlyVisible()) {
         playFanfare();
@@ -3896,28 +4055,16 @@ function celebrateOptimalApproximationOnTimeUp({ reason = 'timeout' } = {}) {
     return;
   }
 
-  if (sol.exact) {
-    showPresenterVerdict({
-      presenter: 'david',
-      variant: 'info',
-      title:
-        userBestDiff <= 5
-          ? `¡Muy cerca con ${userBest} (a ${userBestDiff})!`
-          : `Te has quedado en ${userBest} (a ${userBestDiff})`,
-      body: `Buena aproximación, aunque sí se podía llegar al ${state.target} exacto.`,
-      showSolveBtn: false,
-    });
-  } else {
-    showPresenterVerdict({
-      presenter: 'david',
-      variant: 'info',
-      title: `Te has quedado en ${userBest} (a ${userBestDiff})`,
-      body: sol.exhaustive
-        ? 'No había exacto, pero se podía apurar un poco más.'
-        : 'Buen intento. Pulsa Solución para ver la mejor aproximación encontrada.',
-      showSolveBtn: false,
-    });
-  }
+  showPresenterVerdict({
+    presenter: 'david',
+    variant: 'info',
+    verdictNumber: userBest,
+    verdictMeta: `Objetivo ${state.target}`,
+    body: `¡Te has quedado a ${userBestDiff}!`,
+    showSolveBtn: inv.show,
+    solveLabel: inv.label,
+    solveCompactLabel: inv.compactLabel,
+  });
 }
 
 function clearSubTickTimeouts() {
@@ -4799,20 +4946,62 @@ async function openSolverModal() {
         : 'No encontramos palabras de 5 o más letras en nuestro diccionario con estas letras.';
 
     dom.solverSteps.innerHTML = '';
-    const grid = document.createElement('div');
-    grid.className = 'solver-word-grid';
-    for (const w of res.words) {
-      const a = document.createElement('a');
-      a.className = 'solver-word-link' + (w.length === res.bestLength ? ' is-top' : '');
-      a.href = `https://dle.rae.es/${encodeURIComponent(w)}`;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      a.innerHTML = `<span>${w.toUpperCase()}</span><span class="word-chip-len">${w.length}</span>`;
-      grid.appendChild(a);
+    const playerBestWord =
+      state.foundWords.length > 0
+        ? state.foundWords
+            .reduce((acc, cur) => (cur.length > acc.length ? cur : acc), state.foundWords[0])
+            .word.toLowerCase()
+        : '';
+    const maxWords = res.words.filter((w) => w.length === res.bestLength);
+    const otherMaxWords = playerBestWord
+      ? maxWords.filter((w) => w.toLowerCase() !== playerBestWord)
+      : maxWords;
+    const playerMatchedMax =
+      Boolean(playerBestWord) &&
+      res.bestLength >= 5 &&
+      countWordLetters(playerBestWord) >= res.bestLength;
+    const topGroupWords =
+      playerMatchedMax && otherMaxWords.length > 0 ? otherMaxWords : maxWords;
+    const restWords = res.words.filter((w) => w.length < res.bestLength);
+
+    const renderWordGroup = (headingText, words, isTop) => {
+      if (words.length === 0) return;
+      if (headingText) {
+        const h = document.createElement('p');
+        h.className = 'solver-group-heading';
+        h.textContent = headingText;
+        dom.solverSteps.appendChild(h);
+      }
+      const grid = document.createElement('div');
+      grid.className = 'solver-word-grid';
+      for (const w of words) {
+        const a = document.createElement('a');
+        a.className = 'solver-word-link' + (isTop ? ' is-top' : '');
+        a.href = `https://dle.rae.es/${encodeURIComponent(w)}`;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.innerHTML = `<span>${w.toUpperCase()}</span><span class="word-chip-len">${w.length}</span>`;
+        grid.appendChild(a);
+      }
+      dom.solverSteps.appendChild(grid);
+    };
+
+    if (topGroupWords.length > 0) {
+      const topHeading =
+        playerMatchedMax && otherMaxWords.length > 0
+          ? `Otras palabras de ${res.bestLength} letras`
+          : topGroupWords.length === 1
+            ? `Palabra más larga (${res.bestLength} letras)`
+            : `Palabras de ${res.bestLength} letras (máximo)`;
+      renderWordGroup(topHeading, topGroupWords, true);
     }
-    dom.solverSteps.appendChild(grid);
+    if (restWords.length > 0) {
+      renderWordGroup('Otras palabras válidas', restWords, false);
+    }
+
     dom.solverMeta.textContent = `Letras: ${rack.join(' · ')} — ${res.elapsedMs} ms`;
-    openModalDialog(dom.solverDialog, document.activeElement);
+    const solverOpener = document.getElementById('verdict-solve-btn') || document.activeElement;
+    openModalDialog(dom.solverDialog, solverOpener);
     return;
   }
 
@@ -4851,7 +5040,8 @@ async function openSolverModal() {
   });
 
   dom.solverMeta.textContent = `Fichas: ${baseNums.join(' · ')} — ${result.elapsedMs} ms`;
-  openModalDialog(dom.solverDialog, document.activeElement);
+  const solverOpener = document.getElementById('verdict-solve-btn') || document.activeElement;
+  openModalDialog(dom.solverDialog, solverOpener);
 }
 
 /* ==========================================================================
@@ -5475,10 +5665,6 @@ function bindEvents() {
     switchContext(state.discipline, 'live');
   });
 
-  dom.btnSolve.addEventListener('click', () => {
-    if (performance.now() < state.lettersResultGuardUntil) return;
-    openSolverModal();
-  });
   dom.btnRoundReset.addEventListener('click', () => {
     if (performance.now() < state.lettersResultGuardUntil) return;
     resetCurrentRound();

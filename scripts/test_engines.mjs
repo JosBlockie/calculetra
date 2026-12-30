@@ -29,17 +29,21 @@ import {
   computeLettersInsertIndex,
   computeLettersPrimaryAction,
   computeNumbersOp,
+  countWordLetters,
   createGameAudioController,
   createLettersFinishGuard,
   createLiveNumbersDraft,
   createRoundClock,
   createVisibilityLifecycleController,
   decideLiveEntryAction,
+  formatLetterCountLabel,
   formatRoundMenuHeader,
   getBestDerivedNumbersResult,
+  getLettersSolverInvitation,
   getLiveDraftFilledCount,
   getLiveDraftRemainingDeck,
   getLiveTargetStatus,
+  getNumbersSolverInvitation,
   getRemainingDeckCounts,
   getRoundMenuActions,
   goToEditLiveTiles,
@@ -1783,6 +1787,131 @@ await test('canStartRoundTimer e isRoundDefinitivelyFinished permiten arrancar L
       isFinished: true,
     }),
     false
+  );
+});
+
+console.log('\n=== 16. Tarjetas de resultados: contador de letras e invitaciones al solucionador ===');
+
+await test('countWordLetters y formatLetterCountLabel cuentan bien tildes, diéresis, NFD y singular/plural', () => {
+  assert.equal(countWordLetters('DUELO'), 5);
+  assert.equal(countWordLetters('MURCIÉLAGO'), 10);
+  // NFD descompuesto (E + combining acute) debe seguir contando 1 letra
+  assert.equal(countWordLetters('MURCIE\u0301LAGO'), 10);
+  assert.equal(countWordLetters('PINGÜINO'), 8);
+  assert.equal(countWordLetters('CAMION'), 6);
+  assert.equal(countWordLetters('  '), 0);
+  assert.equal(formatLetterCountLabel(1), '1 letra');
+  assert.equal(formatLetterCountLabel(5), '5 letras');
+  assert.equal(formatLetterCountLabel(10), '10 letras');
+});
+
+await test('getLettersSolverInvitation cubre todos los escenarios sin revelar palabras', () => {
+  // Varias máximas de 7 letras sin haberlas acertado
+  assert.deepEqual(
+    getLettersSolverInvitation({
+      maxLength: 7,
+      maxWordsCount: 4,
+      otherMaxWordsCount: 4,
+      playerMatchedMax: false,
+      dictionaryLoaded: true,
+    }),
+    { show: true, label: 'Ver palabras de 7 letras', compactLabel: 'Ver las más largas', excludePlayerWord: false }
+  );
+
+  // Única máxima de 8 letras sin haberla acertado
+  assert.deepEqual(
+    getLettersSolverInvitation({
+      maxLength: 8,
+      maxWordsCount: 1,
+      otherMaxWordsCount: 1,
+      playerMatchedMax: false,
+      dictionaryLoaded: true,
+    }),
+    { show: true, label: 'Ver la palabra de 8 letras', compactLabel: 'Ver la más larga', excludePlayerWord: false }
+  );
+
+  // Jugador acierta el máximo y existen otras máximas
+  assert.deepEqual(
+    getLettersSolverInvitation({
+      maxLength: 7,
+      maxWordsCount: 3,
+      otherMaxWordsCount: 2,
+      playerMatchedMax: true,
+      dictionaryLoaded: true,
+    }),
+    { show: true, label: 'Ver otras de 7 letras', compactLabel: 'Ver las más largas', excludePlayerWord: true }
+  );
+
+  // Jugador acierta el máximo único
+  assert.deepEqual(
+    getLettersSolverInvitation({
+      maxLength: 10,
+      maxWordsCount: 1,
+      otherMaxWordsCount: 0,
+      playerMatchedMax: true,
+      dictionaryLoaded: true,
+    }),
+    { show: true, label: 'Ver soluciones', compactLabel: 'Ver soluciones', excludePlayerWord: false }
+  );
+
+  // Sin palabras de 5+ letras en el diccionario
+  assert.deepEqual(
+    getLettersSolverInvitation({
+      maxLength: 4,
+      maxWordsCount: 0,
+      otherMaxWordsCount: 0,
+      playerMatchedMax: false,
+      dictionaryLoaded: true,
+    }),
+    { show: false, label: '', compactLabel: '', excludePlayerWord: false }
+  );
+
+  // Diccionario aún no cargado
+  assert.deepEqual(
+    getLettersSolverInvitation({ dictionaryLoaded: false }),
+    { show: true, label: 'Ver soluciones', compactLabel: 'Ver soluciones', excludePlayerWord: false }
+  );
+});
+
+await test('getNumbersSolverInvitation adapta el texto a exacto, aproximación y búsqueda acotada', () => {
+  assert.deepEqual(
+    getNumbersSolverInvitation({
+      target: 743,
+      playerExact: true,
+      solverExact: true,
+      solverExhaustive: true,
+    }),
+    { show: true, label: 'Ver solución paso a paso', compactLabel: 'Ver solución' }
+  );
+
+  assert.deepEqual(
+    getNumbersSolverInvitation({
+      target: 743,
+      playerExact: false,
+      solverExact: true,
+      solverExhaustive: true,
+    }),
+    { show: true, label: 'Ver cómo llegar al 743', compactLabel: 'Ver solución' }
+  );
+
+  assert.deepEqual(
+    getNumbersSolverInvitation({
+      target: 743,
+      playerExact: false,
+      solverExact: false,
+      solverExhaustive: true,
+    }),
+    { show: true, label: 'Ver la mejor aproximación', compactLabel: 'Ver solución' }
+  );
+
+  assert.deepEqual(
+    getNumbersSolverInvitation({
+      target: 743,
+      playerExact: false,
+      solverExact: false,
+      solverExhaustive: false,
+    }),
+    { show: true, label: 'Ver el cálculo encontrado', compactLabel: 'Ver solución' }
   );
 });
 

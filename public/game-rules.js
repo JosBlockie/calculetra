@@ -198,6 +198,92 @@ export function canStartRoundTimer({
 }
 
 /**
+ * Cuenta las letras reales de una palabra evaluada (tildes y Ñ cuentan como 1 letra).
+ */
+export function countWordLetters(word) {
+  if (!word || typeof word !== 'string') return 0;
+  return [...word.trim().normalize('NFC')].length;
+}
+
+/**
+ * Etiqueta de longitud en singular/plural ("1 letra" / "5 letras").
+ */
+export function formatLetterCountLabel(count) {
+  const n = Math.max(0, Math.floor(Number(count) || 0));
+  return n === 1 ? '1 letra' : `${n} letras`;
+}
+
+/**
+ * Invitación contextual del pie de tarjeta para abrir el solucionador.
+ * Nunca anuncia alternativas no comprobadas ni revela palabras/pasos antes de pulsar.
+ */
+export function getLettersSolverInvitation({
+  maxLength = 0,
+  maxWordsCount = 0,
+  otherMaxWordsCount = 0,
+  playerMatchedMax = false,
+  dictionaryLoaded = true,
+} = {}) {
+  if (!dictionaryLoaded) {
+    return { show: true, label: 'Ver soluciones', compactLabel: 'Ver soluciones', excludePlayerWord: false };
+  }
+  if (maxLength < 5 || maxWordsCount <= 0) {
+    return { show: false, label: '', compactLabel: '', excludePlayerWord: false };
+  }
+  if (playerMatchedMax) {
+    if (otherMaxWordsCount > 0) {
+      return {
+        show: true,
+        label: `Ver otras de ${maxLength} letras`,
+        compactLabel: 'Ver las más largas',
+        excludePlayerWord: true,
+      };
+    }
+    return {
+      show: true,
+      label: 'Ver soluciones',
+      compactLabel: 'Ver soluciones',
+      excludePlayerWord: false,
+    };
+  }
+  if (maxWordsCount === 1) {
+    return {
+      show: true,
+      label: `Ver la palabra de ${maxLength} letras`,
+      compactLabel: 'Ver la más larga',
+      excludePlayerWord: false,
+    };
+  }
+  return {
+    show: true,
+    label: `Ver palabras de ${maxLength} letras`,
+    compactLabel: 'Ver las más largas',
+    excludePlayerWord: false,
+  };
+}
+
+/**
+ * Invitación contextual del pie de tarjeta de David en Cifras.
+ */
+export function getNumbersSolverInvitation({
+  target = 0,
+  playerExact = false,
+  solverExact = false,
+  solverExhaustive = true,
+} = {}) {
+  if (playerExact) {
+    return { show: true, label: 'Ver solución paso a paso', compactLabel: 'Ver solución' };
+  }
+  if (solverExact) {
+    return { show: true, label: `Ver cómo llegar al ${target}`, compactLabel: 'Ver solución' };
+  }
+  if (solverExhaustive) {
+    return { show: true, label: 'Ver la mejor aproximación', compactLabel: 'Ver solución' };
+  }
+  return { show: true, label: 'Ver el cálculo encontrado', compactLabel: 'Ver solución' };
+}
+
+/**
  * Función pura única para calcular la mejor aproximación del jugador en Cifras.
  * - Solo considera resultados derivados presentes (incluidos intermedios ya usados).
  * - Nunca elige fichas originales ni operaciones deshechas.
