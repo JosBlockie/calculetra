@@ -213,6 +213,135 @@ export function formatLetterCountLabel(count) {
   return n === 1 ? '1 letra' : `${n} letras`;
 }
 
+const ACUTE_VOWELS = new Set(['á', 'é', 'í', 'ó', 'ú']);
+
+/**
+ * Compara carácter a carácter (tras normalizar a NFC) la palabra introducida
+ * y la sugerencia real del diccionario, distinguiendo tilde aguda y diéresis.
+ */
+export function diagnoseDiacriticMismatch(rawWord, suggestion) {
+  const raw = String(rawWord ?? '').normalize('NFC').trim().toLowerCase();
+  const sug = String(suggestion ?? '').normalize('NFC').trim().toLowerCase();
+  const sugUp = sug.toUpperCase();
+
+  let missingAcute = 0;
+  let extraAcute = 0;
+  let missingDia = 0;
+  let extraDia = 0;
+  let acuteInsteadOfDia = 0;
+
+  const len = Math.min(raw.length, sug.length);
+  for (let i = 0; i < len; i++) {
+    const r = raw[i];
+    const s = sug[i];
+    if (r === s) continue;
+    const rAcute = ACUTE_VOWELS.has(r);
+    const sAcute = ACUTE_VOWELS.has(s);
+    const rDia = r === 'ü';
+    const sDia = s === 'ü';
+
+    if (r === 'ú' && s === 'ü') {
+      acuteInsteadOfDia++;
+      extraAcute++;
+      missingDia++;
+      continue;
+    }
+    if (sAcute && !rAcute) missingAcute++;
+    if (rAcute && !sAcute) extraAcute++;
+    if (sDia && !rDia) missingDia++;
+    if (rDia && !sDia) extraDia++;
+  }
+
+  // Caso 1: faltaban diéresis y tilde (ej. ARGUIA -> ARGÜÍA)
+  if (missingDia > 0 && missingAcute > 0 && extraDia === 0 && extraAcute === 0) {
+    return {
+      kind: 'both',
+      headline: '¡Ay, faltaban la diéresis y la tilde!',
+      correction: `Se escribe «${sugUp}».`,
+      liveHint: '⚠ Revisa la diéresis y la tilde (toca la vocal o ´)',
+      srPrefix: 'Error de diéresis y acentuación: ',
+    };
+  }
+
+  // Caso 2: tilde aguda en lugar de diéresis (ej. PINGÚINO -> PINGÜINO)
+  if (acuteInsteadOfDia > 0 && missingAcute === 0 && extraDia === 0 && extraAcute === acuteInsteadOfDia && missingDia === acuteInsteadOfDia) {
+    return {
+      kind: 'diaeresis',
+      headline: '¡Ay, ahí iba una diéresis!',
+      correction: `Se escribe «${sugUp}».`,
+      liveHint: '⚠ Revisa la diéresis (toca la U o ´)',
+      srPrefix: 'Error de diéresis: ',
+    };
+  }
+
+  // Caso 3: diferencia exclusiva de diéresis
+  if (missingAcute === 0 && extraAcute === 0 && (missingDia > 0 || extraDia > 0)) {
+    if (missingDia > 0 && extraDia === 0) {
+      return {
+        kind: 'diaeresis',
+        headline: '¡Ay, faltaba la diéresis!',
+        correction: `Se escribe «${sugUp}».`,
+        liveHint: '⚠ Revisa la diéresis (toca la U o ´)',
+        srPrefix: 'Error de diéresis: ',
+      };
+    }
+    if (extraDia > 0 && missingDia === 0) {
+      return {
+        kind: 'diaeresis',
+        headline: '¡Ay, sobraba la diéresis!',
+        correction: `«${sugUp}» se escribe sin diéresis.`,
+        liveHint: '⚠ Revisa la diéresis (toca la U o ´)',
+        srPrefix: 'Error de diéresis: ',
+      };
+    }
+    return {
+      kind: 'diaeresis',
+      headline: '¡Ay, la diéresis iba en otra letra!',
+      correction: `Se escribe «${sugUp}».`,
+      liveHint: '⚠ Revisa la diéresis (toca la U o ´)',
+      srPrefix: 'Error de diéresis: ',
+    };
+  }
+
+  // Caso 4: diferencia exclusiva de tilde aguda (conservar verbatim las 3 frases)
+  if (missingDia === 0 && extraDia === 0 && (missingAcute > 0 || extraAcute > 0)) {
+    if (extraAcute > 0 && missingAcute === 0) {
+      return {
+        kind: 'accent',
+        headline: '¡Ay, sobraba la tilde!',
+        correction: `«${sugUp}» se escribe sin tilde.`,
+        liveHint: '⚠ Revisa la tilde (toca la vocal o ´)',
+        srPrefix: 'Error de acentuación: ',
+      };
+    }
+    if (missingAcute > 0 && extraAcute === 0) {
+      return {
+        kind: 'accent',
+        headline: '¡Ay, faltaba la tilde!',
+        correction: `Se escribe «${sugUp}».`,
+        liveHint: '⚠ Revisa la tilde (toca la vocal o ´)',
+        srPrefix: 'Error de acentuación: ',
+      };
+    }
+    return {
+      kind: 'accent',
+      headline: '¡Ay, la tilde iba en otra letra!',
+      correction: `Se escribe «${sugUp}».`,
+      liveHint: '⚠ Revisa la tilde (toca la vocal o ´)',
+      srPrefix: 'Error de acentuación: ',
+    };
+  }
+
+  // Caso 5: combinación ambigua o poco habitual -> frase neutra con sugerencia real
+  return {
+    kind: 'diacritic',
+    headline: '¡Ay, revisa las tildes o la diéresis!',
+    correction: `Se escribe «${sugUp}».`,
+    liveHint: '⚠ Revisa las tildes o la diéresis (toca la vocal o ´)',
+    srPrefix: 'Error ortográfico: ',
+  };
+}
+
 /**
  * Invitación contextual del pie de tarjeta para abrir el solucionador.
  * Nunca anuncia alternativas no comprobadas ni revela palabras/pasos antes de pulsar.

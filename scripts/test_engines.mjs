@@ -37,6 +37,7 @@ import {
   createSafeStorage,
   createVisibilityLifecycleController,
   decideLiveEntryAction,
+  diagnoseDiacriticMismatch,
   formatLetterCountLabel,
   formatRoundMenuHeader,
   getBestDerivedNumbersResult,
@@ -71,6 +72,7 @@ import {
   loadDictionaryFromText,
   resetDictionaryForTesting,
   solveLetters,
+  stripAccents,
   validateWord,
 } from '../public/letters-engine.js';
 
@@ -2233,6 +2235,63 @@ await test('canExecuteRoundShortcut permite S/R/N en botón de resultado tras Es
     }).allow,
     false
   );
+});
+
+console.log('\n=== 20. Entrega 3 · Bloque 2: normalización NFC/NFD, Ñ y diagnóstico de tildes/diéresis ===');
+
+await test('diagnoseDiacriticMismatch cubre los 8 casos de tildes y diéresis con tono y srPrefix exactos', () => {
+  const cases = [
+    ['MÚTUAS', 'mutuas', '¡Ay, sobraba la tilde!', '«MUTUAS» se escribe sin tilde.', 'Error de acentuación: '],
+    ['CAMION', 'camión', '¡Ay, faltaba la tilde!', 'Se escribe «CAMIÓN».', 'Error de acentuación: '],
+    ['CÁMION', 'camión', '¡Ay, la tilde iba en otra letra!', 'Se escribe «CAMIÓN».', 'Error de acentuación: '],
+    ['PINGUINO', 'pingüino', '¡Ay, faltaba la diéresis!', 'Se escribe «PINGÜINO».', 'Error de diéresis: '],
+    ['CÜENTO', 'cuento', '¡Ay, sobraba la diéresis!', '«CUENTO» se escribe sin diéresis.', 'Error de diéresis: '],
+    ['PINGÚINO', 'pingüino', '¡Ay, ahí iba una diéresis!', 'Se escribe «PINGÜINO».', 'Error de diéresis: '],
+    ['ARGÜIA', 'argüía', '¡Ay, faltaba la tilde!', 'Se escribe «ARGÜÍA».', 'Error de acentuación: '],
+    ['ARGUIA', 'argüía', '¡Ay, faltaban la diéresis y la tilde!', 'Se escribe «ARGÜÍA».', 'Error de diéresis y acentuación: '],
+  ];
+  for (const [raw, sug, headline, correction, srPrefix] of cases) {
+    const res = diagnoseDiacriticMismatch(raw, sug);
+    assert.equal(res.headline, headline, `headline para ${raw}`);
+    assert.equal(res.correction, correction, `correction para ${raw}`);
+    assert.equal(res.srPrefix, srPrefix, `srPrefix para ${raw}`);
+  }
+  // Pista en validación inmediata para diéresis sin revelar la solución
+  const diaRes = diagnoseDiacriticMismatch('PINGUINO', 'pingüino');
+  assert.ok(diaRes.liveHint.toLowerCase().includes('diéresis'));
+  assert.ok(!diaRes.liveHint.toUpperCase().includes('PINGÜINO'));
+});
+
+await test('validateWord y stripAccents normalizan NFC/NFD conservando Ñ y longitudes reales (CAMIÓN, PINGÜINO, CIGÜEÑA, ABSENTAS)', () => {
+  loadDictionaryFromText(fs.readFileSync(WORDS_PATH, 'utf8'));
+
+  // CAMIÓN NFC y NFD (O + combining acute) -> 6 letras válidas
+  const camionNfc = validateWord('CAMIÓN', { requireAccents: true });
+  const camionNfd = validateWord('CAMIO\u0301N', { requireAccents: true });
+  assert.deepEqual(camionNfc, { valid: true, canonical: 'camión', length: 6 });
+  assert.deepEqual(camionNfd, { valid: true, canonical: 'camión', length: 6 });
+
+  // PINGÜINO NFC y NFD (U + combining diaeresis) -> 8 letras válidas
+  const pingNfc = validateWord('PINGÜINO', { requireAccents: true });
+  const pingNfd = validateWord('PINGU\u0308INO', { requireAccents: true });
+  assert.deepEqual(pingNfc, { valid: true, canonical: 'pingüino', length: 8 });
+  assert.deepEqual(pingNfd, { valid: true, canonical: 'pingüino', length: 8 });
+
+  // CIGÜEÑA NFD (U+0308 y N+0303) y ABSENTAS
+  const ciguenaNfd = validateWord('CIGU\u0308EN\u0303A', { requireAccents: true });
+  assert.deepEqual(ciguenaNfd, { valid: true, canonical: 'cigüeña', length: 7 });
+  const absentas = validateWord('ABSENTAS', { requireAccents: true });
+  assert.deepEqual(absentas, { valid: true, canonical: 'absentas', length: 8 });
+
+  // Sin exigir tildes: acepta PINGUINO y devuelve forma canónica pingüino
+  const pingRelaxed = validateWord('PINGUINO', { requireAccents: false });
+  assert.deepEqual(pingRelaxed, { valid: true, canonical: 'pingüino', length: 8 });
+
+  // stripAccents con Ñ descompuesta en NFD conserva la ñ (no la convierte en n)
+  const tenWithNfdEnye = 'CIGU\u0308EN\u0303AOSR';
+  const cleaned = stripAccents(tenWithNfdEnye).toUpperCase().replace(/[^A-ZÑ]/g, '');
+  assert.equal(cleaned, 'CIGUEÑAOSR');
+  assert.equal(cleaned.length, 10);
 });
 
 console.log(`\n=== Resumen motores JS ===`);

@@ -58,13 +58,14 @@ const MAX_SOLVE_CACHE = 32;
 const solveCache = new Map();
 
 export function stripAccents(str) {
-  return str
+  return String(str ?? '')
+    .normalize('NFC')
     .toLowerCase()
     .replace(/[áéíóúü]/g, (ch) => ACCENT_TO_BASE[ch] || ch);
 }
 
 export function toggleVowelAccent(ch) {
-  const upper = ch.toUpperCase();
+  const upper = String(ch ?? '').normalize('NFC').toUpperCase();
   switch (upper) {
     case 'A': return 'Á';
     case 'Á': return 'A';
@@ -82,7 +83,7 @@ export function toggleVowelAccent(ch) {
 }
 
 export function isAccentableVowel(ch) {
-  return /^[AEIOUÁÉÍÓÚÜ]$/i.test(ch);
+  return /^[AEIOUÁÉÍÓÚÜ]$/i.test(String(ch ?? '').normalize('NFC'));
 }
 
 const DICT_WORD_RE = /^[a-záéíóúüñ]{2,10}$/;
@@ -227,7 +228,7 @@ export function validateWord(rawWord, { requireAccents = true, minLength = MIN_L
     return { valid: false, reason: 'loading', word: rawWord };
   }
 
-  const lower = rawWord.trim().toLowerCase();
+  const lower = String(rawWord ?? '').normalize('NFC').trim().toLowerCase();
   if (lower.length < minLength) {
     return { valid: false, reason: 'short', word: lower, minLength };
   }
@@ -253,10 +254,12 @@ export function validateWord(rawWord, { requireAccents = true, minLength = MIN_L
 }
 
 function charToIdx(ch) {
-  const code = ch.charCodeAt(0);
+  const norm = String(ch ?? '').normalize('NFC').toLowerCase();
+  if (!norm) return -1;
+  const code = norm.charCodeAt(0);
   if (code >= 97 && code <= 122) return code - 97; // a..z -> 0..25
-  if (ch === 'ñ') return 26;
-  const base = ACCENT_TO_BASE[ch];
+  if (norm === 'ñ') return 26;
+  const base = ACCENT_TO_BASE[norm];
   if (base) return base.charCodeAt(0) - 97;
   return -1;
 }

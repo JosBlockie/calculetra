@@ -22,6 +22,7 @@ import {
   createSafeStorage,
   createVisibilityLifecycleController,
   decideLiveEntryAction,
+  diagnoseDiacriticMismatch,
   formatLetterCountLabel,
   formatRoundMenuHeader,
   getBestDerivedNumbersResult,
@@ -1081,6 +1082,7 @@ function showPresenterVerdict({
   verdictNumber = null,
   verdictMeta = '',
   wordStatus = '',
+  wordStatusSr = '',
   accentHeadline = '',
   accentCorrection = '',
   showSolveBtn = false,
@@ -1101,6 +1103,7 @@ function showPresenterVerdict({
     verdictNumber,
     verdictMeta,
     wordStatus,
+    wordStatusSr,
     accentHeadline,
     accentCorrection,
     showSolveBtn,
@@ -1127,11 +1130,15 @@ function showPresenterVerdict({
 
     const sr = document.createElement('span');
     sr.className = 'sr-only';
-    sr.textContent = isValid
-      ? 'Válida: '
-      : wordStatus === 'accent'
-        ? 'Error de acentuación: '
-        : 'No encontrada en el diccionario: ';
+    sr.textContent =
+      wordStatusSr ||
+      (isValid
+        ? 'Válida: '
+        : wordStatus === 'diaeresis'
+          ? 'Error de diéresis: '
+          : wordStatus === 'accent'
+            ? 'Error de acentuación: '
+            : 'No encontrada en el diccionario: ');
     row.appendChild(sr);
 
     const letterCount = countWordLetters(verdictWord);
@@ -2821,8 +2828,8 @@ async function announceLettersMaxOnTimeUp({ playAudio = true, playFailAudio = nu
 async function evaluateDeferredWord(wordToCheck, { playAudio = true, playFailAudio = null } = {}) {
   const requestedAudio = playFailAudio !== null ? Boolean(playFailAudio) : Boolean(playAudio);
   const audioGeneration = gameAudio.getGeneration();
-  const rawWord = (wordToCheck || '').trim();
-  if (rawWord.length < 5) return;
+  const rawWord = String(wordToCheck ?? '').normalize('NFC').trim();
+  if (countWordLetters(rawWord) < 5) return;
   const token = state.roundToken;
 
   if (!isDictionaryLoaded()) {
@@ -2874,25 +2881,15 @@ async function evaluateDeferredWord(wordToCheck, { playAudio = true, playFailAud
     const summary = getLettersSolverSummaryForVerdict('');
     state.rejectedWord = { word: rawWord.toUpperCase(), reason: check.reason };
     if (check.reason === 'accent') {
-      const suggestionUp = check.suggestion.toUpperCase();
-      const rawLower = rawWord.toLowerCase();
-      const sugHasAccent = stripAccents(check.suggestion) !== check.suggestion;
-      const rawHasAccent = stripAccents(rawLower) !== rawLower;
-      let accentHeadline = '¡Ay, la tilde iba en otra letra!';
-      let accentCorrection = `Se escribe «${suggestionUp}».`;
-      if (!sugHasAccent) {
-        accentHeadline = '¡Ay, sobraba la tilde!';
-        accentCorrection = `«${suggestionUp}» se escribe sin tilde.`;
-      } else if (!rawHasAccent) {
-        accentHeadline = '¡Ay, faltaba la tilde!';
-      }
+      const diag = diagnoseDiacriticMismatch(rawWord, check.suggestion);
       showPresenterVerdict({
         presenter: 'letters',
         variant: 'warn',
         verdictWord: rawWord,
-        wordStatus: 'accent',
-        accentHeadline,
-        accentCorrection,
+        wordStatus: diag.kind === 'diaeresis' ? 'diaeresis' : 'accent',
+        wordStatusSr: diag.srPrefix,
+        accentHeadline: diag.headline,
+        accentCorrection: diag.correction,
         showSolveBtn: summary.invitation.show,
         solveLabel: summary.invitation.label,
         solveCompactLabel: summary.invitation.compactLabel,
@@ -3123,7 +3120,8 @@ async function submitCurrentWord({ fromKeyboardEnter = false } = {}) {
     if (!check.valid) {
       if (!roundClosedDuringWait && state.phase === 'playing' && state.wordSubmitSeq === reqId) {
         if (check.reason === 'accent') {
-          showWordFeedback('⚠ Revisa la tilde (toca la vocal o ´)', 'warn');
+          const diag = diagnoseDiacriticMismatch(currentRaw, check.suggestion);
+          showWordFeedback(diag.liveHint, 'warn');
         } else if (check.reason === 'short') {
           showWordFeedback('⚠ Mínimo 5 letras', 'warn');
         } else {
@@ -4811,7 +4809,7 @@ function openLiveSetup(open, { clearForm = false, fromActiveEdit = false } = {})
 }
 
 function sanitizeLiveLetters(raw) {
-  return stripAccents(raw)
+  return stripAccents(String(raw ?? '').normalize('NFC'))
     .toUpperCase()
     .replace(/[^A-ZÑ]/g, '')
     .slice(0, 10);
@@ -6096,7 +6094,8 @@ function bindEvents() {
       e.preventDefault();
     }
   });
-  dom.lettersLiveInput.addEventListener('input', () => {
+  let lettersLiveComposing = false;
+  const syncLettersLiveInputValue = () => {
     const clean = sanitizeLiveLetters(dom.lettersLiveInput.value).slice(0, 10);
     if (dom.lettersLiveInput.value !== clean) {
       dom.lettersLiveInput.value = clean;
@@ -6104,10 +6103,21 @@ function bindEvents() {
     dom.lettersLiveInput.classList.remove('is-invalid');
     dom.lettersLiveError.textContent = '';
     renderLettersLivePreview();
-    if (clean.length === 10) {
+    if (clean.length === 10 && state.phase === 'live-setup') {
       dom.lettersLiveInput.blur();
       launchLiveLettersFromClean(clean);
     }
+  };
+  dom.lettersLiveInput.addEventListener('compositionstart', () => {
+    lettersLiveComposing = true;
+  });
+  dom.lettersLiveInput.addEventListener('compositionend', () => {
+    lettersLiveComposing = false;
+    syncLettersLiveInputValue();
+  });
+  dom.lettersLiveInput.addEventListener('input', (e) => {
+    if (lettersLiveComposing || e.isComposing) return;
+    syncLettersLiveInputValue();
   });
   dom.btnLettersLiveClear.addEventListener('click', () => {
     dom.lettersLiveInput.value = '';
