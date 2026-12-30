@@ -410,6 +410,7 @@ const dom = {
   solverDialog: document.getElementById('solver-dialog'),
   solverSummary: document.getElementById('solver-summary'),
   solverSteps: document.getElementById('solver-steps'),
+  solverWords: document.getElementById('solver-words'),
   solverMeta: document.getElementById('solver-meta'),
   helpDialog: document.getElementById('help-dialog'),
   btnRevealContact: document.getElementById('btn-reveal-contact'),
@@ -5190,6 +5191,9 @@ async function openSolverModal() {
         : 'No encontramos palabras de 5 o más letras en nuestro diccionario con estas letras.';
 
     dom.solverSteps.innerHTML = '';
+    dom.solverSteps.hidden = true;
+    dom.solverWords.innerHTML = '';
+    dom.solverWords.hidden = false;
     const playerBestWord =
       state.foundWords.length > 0
         ? state.foundWords
@@ -5210,24 +5214,29 @@ async function openSolverModal() {
 
     const renderWordGroup = (headingText, words, isTop) => {
       if (words.length === 0) return;
+      const section = document.createElement('section');
+      section.className = 'solver-words-group';
       if (headingText) {
-        const h = document.createElement('p');
+        const h = document.createElement('h3');
         h.className = 'solver-group-heading';
         h.textContent = headingText;
-        dom.solverSteps.appendChild(h);
+        section.appendChild(h);
       }
-      const grid = document.createElement('div');
-      grid.className = 'solver-word-grid';
+      const list = document.createElement('ul');
+      list.className = 'solver-word-grid';
       for (const w of words) {
+        const li = document.createElement('li');
         const a = document.createElement('a');
         a.className = 'solver-word-link' + (isTop ? ' is-top' : '');
         a.href = `https://dle.rae.es/${encodeURIComponent(w)}`;
         a.target = '_blank';
         a.rel = 'noopener noreferrer';
         a.innerHTML = `<span>${w.toUpperCase()}</span><span class="word-chip-len">${w.length}</span>`;
-        grid.appendChild(a);
+        li.appendChild(a);
+        list.appendChild(li);
       }
-      dom.solverSteps.appendChild(grid);
+      section.appendChild(list);
+      dom.solverWords.appendChild(section);
     };
 
     if (topGroupWords.length > 0) {
@@ -5268,6 +5277,9 @@ async function openSolverModal() {
       : `Búsqueda acotada sin exacto confirmado. Mejor aproximación encontrada: ${result.bestValue} (a ${result.diff} de ${state.target}).`;
   }
 
+  dom.solverWords.innerHTML = '';
+  dom.solverWords.hidden = true;
+  dom.solverSteps.hidden = false;
   dom.solverSteps.innerHTML = '';
   result.steps.forEach((st, idx) => {
     const li = document.createElement('li');
@@ -5359,6 +5371,7 @@ function handleDigitKey(digit) {
 }
 
 function handleGlobalKeydown(e) {
+  if (e.isComposing) return;
   const target = e.target;
   const targetInfo = {
     targetTag: target?.tagName || '',
@@ -5373,6 +5386,9 @@ function handleGlobalKeydown(e) {
   if (hasOpenDialog) return;
 
   const interactiveTarget = isInteractiveKeyTarget(targetInfo);
+  const isRoundControlButton =
+    target instanceof HTMLButtonElement &&
+    Boolean(target.closest('#verdict-card, #bottom-actions, #numbers-pause-overlay'));
 
   if (state.phase === 'welcome') {
     if (!interactiveTarget && (e.key === 'Enter' || e.key === ' ')) {
@@ -5408,6 +5424,7 @@ function handleGlobalKeydown(e) {
       handleCircleClick();
       return;
     }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
     const pausedShortcut = canExecuteRoundShortcut({
       key: e.key,
       discipline: state.discipline,
@@ -5416,6 +5433,9 @@ function handleGlobalKeydown(e) {
       isFinished: false,
       hasOpenDialog,
       interactiveTarget,
+      allowResultButtonFocus: isRoundControlButton,
+      canSolve: false,
+      canRestart: true,
     });
     if (pausedShortcut.allow) {
       e.preventDefault();
@@ -5557,6 +5577,9 @@ function handleGlobalKeydown(e) {
     isFinished: isRoundDefinitivelyFinishedNow(),
     hasOpenDialog,
     interactiveTarget,
+    allowResultButtonFocus: isRoundControlButton,
+    canSolve: Boolean(document.getElementById('verdict-solve-btn')),
+    canRestart: !(state.discipline === 'letters' && state.lettersCloseReason === 'dead-rack'),
   });
   if (shortcut.allow) {
     e.preventDefault();

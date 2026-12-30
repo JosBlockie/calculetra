@@ -487,17 +487,21 @@ export function canExecuteRoundShortcut({
   isFinished = false,
   hasOpenDialog = false,
   interactiveTarget = false,
+  allowResultButtonFocus = false,
+  canSolve = true,
+  canRestart = true,
 } = {}) {
-  if (hasOpenDialog || interactiveTarget) return { allow: false, action: null };
+  if (hasOpenDialog) return { allow: false, action: null };
+  if (interactiveTarget && !allowResultButtonFocus) return { allow: false, action: null };
   const lower = String(key).toLowerCase();
   if (discipline === 'letters' && phase === 'playing' && !isFinished) {
     return { allow: false, action: null };
   }
   if (lower === 's') {
-    return isFinished ? { allow: true, action: 'solve' } : { allow: false, action: null };
+    return isFinished && canSolve ? { allow: true, action: 'solve' } : { allow: false, action: null };
   }
   if (lower === 'r') {
-    return phase === 'paused' || isFinished
+    return (phase === 'paused' || isFinished) && canRestart
       ? { allow: true, action: 'restart' }
       : { allow: false, action: null };
   }

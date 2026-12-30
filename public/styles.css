@@ -388,7 +388,7 @@ select:focus-visible {
 }
 
 .segmented-discipline .segmented-btn.is-active {
-  color: var(--floral);
+  color: var(--cta-ink);
 }
 
 .topbar-actions {
@@ -505,12 +505,17 @@ select:focus-visible {
 
 .btn-primary {
   background: var(--accent);
-  color: var(--floral);
+  color: var(--cta-ink);
   box-shadow: 0 6px 18px -6px rgba(var(--accent-rgb), 0.55);
 }
 
 .btn-primary:hover {
   background: var(--accent-deep);
+}
+
+[data-theme="dark"] .btn-primary:hover {
+  background: var(--cta-bg-hover);
+  color: var(--cta-ink);
 }
 
 /* Bottom outline buttons inspired by sketch */
@@ -2624,7 +2629,7 @@ select:focus-visible {
 
 .letter-submit-btn:disabled {
   opacity: 0.52;
-  color: color-mix(in srgb, var(--floral) 84%, transparent);
+  color: color-mix(in srgb, var(--cta-ink) 84%, transparent);
   cursor: not-allowed;
   box-shadow: none;
 }
@@ -2716,6 +2721,17 @@ select:focus-visible {
     font-size: 0.86rem;
     gap: 6px;
   }
+}
+
+.solver-words[hidden],
+.solver-steps[hidden] {
+  display: none;
+}
+
+.solver-word-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
 
 .solver-group-heading {
@@ -2896,20 +2912,21 @@ select:focus-visible {
 }
 
 .footer-version-btn {
-  color: var(--text-muted);
-  opacity: 0.72;
+  color: var(--text-secondary);
   padding: 3px 10px;
   border-radius: var(--radius-pill);
   font-size: 0.68rem;
   letter-spacing: 0.04em;
   transition:
-    opacity var(--dur-fast) var(--ease-in-out),
     background-color var(--dur-fast) var(--ease-in-out),
     color var(--dur-fast) var(--ease-in-out);
 }
 
+[data-theme="dark"] .footer-version-btn {
+  color: #a8a196;
+}
+
 .footer-version-btn:hover {
-  opacity: 1;
   color: var(--text-primary);
   background: var(--surface-subtle);
 }
@@ -3995,7 +4012,7 @@ select:focus-visible {
 .sound-pill.is-active {
   background: var(--accent);
   border-color: var(--accent);
-  color: var(--floral);
+  color: var(--cta-ink);
 }
 
 .sound-play-dot {
@@ -4037,7 +4054,7 @@ select:focus-visible {
 .large-pill.is-active {
   background: var(--accent);
   border-color: var(--accent);
-  color: var(--floral);
+  color: var(--cta-ink);
 }
 
 /* ==========================================================================

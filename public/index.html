@@ -464,7 +464,7 @@
           <!-- Espacio de trabajo: cuentas a la izquierda + operadores en columna a la derecha -->
           <div class="numbers-workspace">
             <div class="numbers-ops-col">
-              <div id="numbers-ops-list" class="numbers-ops-list" aria-label="Operaciones realizadas"></div>
+              <div id="numbers-ops-list" class="numbers-ops-list" role="group" aria-label="Operaciones realizadas"></div>
 
               <!-- Operación en curso -->
               <div id="numbers-active-row" class="op-active-row">
@@ -711,22 +711,22 @@
 
         <div class="setting-row">
           <div class="setting-info">
-            <span class="setting-label">Sonido al tocar fichas</span>
-            <span class="setting-desc">Toque sutil al pulsar cifras, letras y operadores</span>
+            <span id="label-setting-ui-sounds" class="setting-label">Sonido al tocar fichas</span>
+            <span id="desc-setting-ui-sounds" class="setting-desc">Toque sutil al pulsar cifras, letras y operadores</span>
           </div>
           <label class="toggle-chip">
-            <input type="checkbox" id="setting-ui-sounds" checked>
+            <input type="checkbox" id="setting-ui-sounds" aria-labelledby="label-setting-ui-sounds" aria-describedby="desc-setting-ui-sounds" checked>
             <span class="toggle-track" aria-hidden="true"><span class="toggle-knob"></span></span>
           </label>
         </div>
 
         <div class="setting-row">
           <div class="setting-info">
-            <span class="setting-label">Tiempo infinito</span>
-            <span class="setting-desc">Jugar en modo Práctica sin temporizador</span>
+            <span id="label-setting-infinite-time" class="setting-label">Tiempo infinito</span>
+            <span id="desc-setting-infinite-time" class="setting-desc">Jugar en modo Práctica sin temporizador</span>
           </div>
           <label class="toggle-chip">
-            <input type="checkbox" id="setting-infinite-time">
+            <input type="checkbox" id="setting-infinite-time" aria-labelledby="label-setting-infinite-time" aria-describedby="desc-setting-infinite-time">
             <span class="toggle-track" aria-hidden="true"><span class="toggle-knob"></span></span>
           </label>
         </div>
@@ -748,11 +748,11 @@
 
         <div class="setting-row setting-row-divider">
           <div class="setting-info">
-            <span class="setting-label">Ofrecer número de vocales</span>
-            <span class="setting-desc">Elige cuántas vocales quieres antes de cada ronda de Letras</span>
+            <span id="label-setting-ask-vowels" class="setting-label">Ofrecer número de vocales</span>
+            <span id="desc-setting-ask-vowels" class="setting-desc">Elige cuántas vocales quieres antes de cada ronda de Letras</span>
           </div>
           <label class="toggle-chip">
-            <input type="checkbox" id="setting-ask-vowels" checked>
+            <input type="checkbox" id="setting-ask-vowels" aria-labelledby="label-setting-ask-vowels" aria-describedby="desc-setting-ask-vowels" checked>
             <span class="toggle-track" aria-hidden="true"><span class="toggle-knob"></span></span>
           </label>
         </div>
@@ -773,22 +773,22 @@
 
         <div class="setting-row setting-row-divider">
           <div class="setting-info">
-            <span class="setting-label">Validar sobre la marcha (Letras)</span>
-            <span class="setting-desc">Desactivado: como en el programa, solo se comprueba al terminar</span>
+            <span id="label-setting-live-validate" class="setting-label">Validar sobre la marcha (Letras)</span>
+            <span id="desc-setting-live-validate" class="setting-desc">Desactivado: como en el programa, solo se comprueba al terminar</span>
           </div>
           <label class="toggle-chip">
-            <input type="checkbox" id="setting-live-validate">
+            <input type="checkbox" id="setting-live-validate" aria-labelledby="label-setting-live-validate" aria-describedby="desc-setting-live-validate">
             <span class="toggle-track" aria-hidden="true"><span class="toggle-knob"></span></span>
           </label>
         </div>
 
         <div class="setting-row setting-row-divider">
           <div class="setting-info">
-            <span class="setting-label">Exigir tildes (Letras)</span>
-            <span class="setting-desc">Como en el programa: una palabra sin su tilde no se da por válida</span>
+            <span id="label-setting-accents" class="setting-label">Exigir tildes (Letras)</span>
+            <span id="desc-setting-accents" class="setting-desc">Como en el programa: una palabra sin su tilde no se da por válida</span>
           </div>
           <label class="toggle-chip">
-            <input type="checkbox" id="setting-accents" checked>
+            <input type="checkbox" id="setting-accents" aria-labelledby="label-setting-accents" aria-describedby="desc-setting-accents" checked>
             <span class="toggle-track" aria-hidden="true"><span class="toggle-knob"></span></span>
           </label>
         </div>
@@ -828,6 +828,7 @@
       <div id="solver-body" class="modal-body">
         <div id="solver-summary" class="solver-summary"></div>
         <ol id="solver-steps" class="solver-steps"></ol>
+        <div id="solver-words" class="solver-words" hidden></div>
         <p id="solver-meta" class="solver-meta"></p>
       </div>
 

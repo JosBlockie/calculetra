@@ -2147,6 +2147,94 @@ await test('B4: dos AudioContext.resume() resueltos en orden inverso no suspende
   assert.equal(fakeCtx.state, 'suspended');
 });
 
+console.log('\n=== 19. Entrega 3 · Bloque 1: atajos de teclado desde botones de resultados y restricciones ===');
+
+await test('canExecuteRoundShortcut permite S/R/N en botón de resultado tras Escape y respeta bloqueos', () => {
+  // Foco en #verdict-solve-btn tras cerrar solución con Escape -> N, S y R funcionan en Práctica
+  assert.deepEqual(
+    canExecuteRoundShortcut({
+      key: 'n',
+      discipline: 'numbers',
+      mode: 'solo',
+      phase: 'playing',
+      isFinished: true,
+      interactiveTarget: true,
+      allowResultButtonFocus: true,
+      canSolve: true,
+      canRestart: true,
+    }),
+    { allow: true, action: 'next' }
+  );
+  assert.deepEqual(
+    canExecuteRoundShortcut({
+      key: 's',
+      discipline: 'letters',
+      mode: 'solo',
+      phase: 'playing',
+      isFinished: true,
+      interactiveTarget: true,
+      allowResultButtonFocus: true,
+      canSolve: true,
+      canRestart: true,
+    }),
+    { allow: true, action: 'solve' }
+  );
+  // Sin botón de solución disponible (canSolve: false) -> S bloqueado
+  assert.equal(
+    canExecuteRoundShortcut({
+      key: 's',
+      discipline: 'letters',
+      mode: 'solo',
+      phase: 'playing',
+      isFinished: true,
+      interactiveTarget: true,
+      allowResultButtonFocus: true,
+      canSolve: false,
+    }).allow,
+    false
+  );
+  // Atril imposible (canRestart: false) -> R bloqueado
+  assert.equal(
+    canExecuteRoundShortcut({
+      key: 'r',
+      discipline: 'letters',
+      mode: 'solo',
+      phase: 'playing',
+      isFinished: true,
+      interactiveTarget: true,
+      allowResultButtonFocus: true,
+      canRestart: false,
+    }).allow,
+    false
+  );
+  // En Directo -> N bloqueado incluso en resultado
+  assert.equal(
+    canExecuteRoundShortcut({
+      key: 'n',
+      discipline: 'numbers',
+      mode: 'live',
+      phase: 'playing',
+      isFinished: true,
+      interactiveTarget: true,
+      allowResultButtonFocus: true,
+    }).allow,
+    false
+  );
+  // En enlace (p. ej. RAE) -> allowResultButtonFocus es false -> bloqueado
+  assert.equal(
+    canExecuteRoundShortcut({
+      key: 'n',
+      discipline: 'letters',
+      mode: 'solo',
+      phase: 'playing',
+      isFinished: true,
+      interactiveTarget: true,
+      allowResultButtonFocus: false,
+    }).allow,
+    false
+  );
+});
+
 console.log(`\n=== Resumen motores JS ===`);
 console.log(`  Pasadas: ${passed} | Fallidas: ${failed}`);
 if (failed > 0) process.exit(1);
