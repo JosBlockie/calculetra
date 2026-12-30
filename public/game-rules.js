@@ -349,6 +349,29 @@ export function resolveEffectiveRoundRules(prefs = {}, mode = 'solo') {
 }
 
 /**
+ * Decide si tras una comprobación asíncrona de palabra se debe limpiar el borrador (A5).
+ * Solo se limpia si seguimos en la misma ronda, misma disciplina, fase activa y
+ * el jugador no ha modificado el borrador desde el instante del envío.
+ */
+export function shouldClearLettersDraftAfterAsyncSubmit({
+  submitRoundToken,
+  currentRoundToken,
+  submitDraftRev,
+  currentDraftRev,
+  discipline = 'letters',
+  phase = 'playing',
+  roundClosed = false,
+} = {}) {
+  return (
+    submitRoundToken === currentRoundToken &&
+    submitDraftRev === currentDraftRev &&
+    discipline === 'letters' &&
+    phase === 'playing' &&
+    !roundClosed
+  );
+}
+
+/**
  * Función pura única para calcular la mejor aproximación del jugador en Cifras.
  * - Solo considera resultados derivados presentes (incluidos intermedios ya usados).
  * - Nunca elige fichas originales ni operaciones deshechas.

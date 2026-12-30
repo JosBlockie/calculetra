@@ -58,6 +58,7 @@ import {
   removeStepWithCascade,
   resolveEffectiveRoundRules,
   returnLetterSlotToRack,
+  shouldClearLettersDraftAfterAsyncSubmit,
   shouldGlobalPauseResumeKey,
   toggleLiveSlotEdit,
   undoLettersDraftState,
@@ -1983,6 +1984,74 @@ await test('resolveEffectiveRoundRules aísla Práctica vs Directo y congela reg
   prefs.infiniteTime = false;
   assert.equal(soloRules.liveValidateWords, true);
   assert.equal(soloRules.timerEnabled, false);
+});
+
+await test('shouldClearLettersDraftAfterAsyncSubmit protege el borrador editado durante carga lenta (A5)', () => {
+  // Misma ronda, mismo borrador, jugando -> SÍ limpia
+  assert.equal(
+    shouldClearLettersDraftAfterAsyncSubmit({
+      submitRoundToken: 5,
+      currentRoundToken: 5,
+      submitDraftRev: 12,
+      currentDraftRev: 12,
+      discipline: 'letters',
+      phase: 'playing',
+      roundClosed: false,
+    }),
+    true
+  );
+  // El jugador añadió letras (DUELO -> DUELORY) mientras cargaba el diccionario -> NO limpia
+  assert.equal(
+    shouldClearLettersDraftAfterAsyncSubmit({
+      submitRoundToken: 5,
+      currentRoundToken: 5,
+      submitDraftRev: 12,
+      currentDraftRev: 14,
+      discipline: 'letters',
+      phase: 'playing',
+      roundClosed: false,
+    }),
+    false
+  );
+  // Cambió de ronda, se pausó o se cerró -> NO limpia
+  assert.equal(
+    shouldClearLettersDraftAfterAsyncSubmit({
+      submitRoundToken: 5,
+      currentRoundToken: 6,
+      submitDraftRev: 12,
+      currentDraftRev: 12,
+      discipline: 'letters',
+      phase: 'playing',
+      roundClosed: false,
+    }),
+    false
+  );
+  assert.equal(
+    shouldClearLettersDraftAfterAsyncSubmit({
+      submitRoundToken: 5,
+      currentRoundToken: 5,
+      submitDraftRev: 12,
+      currentDraftRev: 12,
+      discipline: 'letters',
+      phase: 'playing',
+      roundClosed: true,
+    }),
+    false
+  );
+});
+
+await test('Atril sin solución (dead-rack) cierra Letras en modo resultado con salida a Nueva ronda (A4)', () => {
+  const deadRackState = {
+    discipline: 'letters',
+    phase: 'playing',
+    timerEnabled: true,
+    timeLeft: 29,
+    lettersRevealed: true,
+    lettersChecking: false,
+    lettersCloseReason: 'dead-rack',
+  };
+  assert.equal(isRoundDefinitivelyFinished(deadRackState), true);
+  assert.equal(isLettersResultMode(deadRackState), true);
 });
 
 console.log(`\n=== Resumen motores JS ===`);

@@ -44,6 +44,7 @@ import {
   removeStepWithCascade,
   resolveEffectiveRoundRules,
   returnLetterSlotToRack,
+  shouldClearLettersDraftAfterAsyncSubmit,
   shouldGlobalPauseResumeKey,
   toggleLiveSlotEdit,
   undoLettersDraftState,
@@ -206,6 +207,9 @@ const state = {
   lettersChecking: false,
   lettersCloseReason: null, // null | 'manual' | 'timeout'
   lettersDraftRev: 0,
+  wordSubmitSeq: 0,
+  pendingWordSubmissions: [],
+  lastVerdict: null,
   lettersResultGuardUntil: 0,
   wasLettersResultMode: false,
   accentArmed: false,
@@ -940,7 +944,8 @@ function showExactCelebration(target, usedSec, title = '¡Cifra exacta!', custom
   }, 3800);
 }
 
-function hidePresenterVerdict() {
+function hidePresenterVerdict({ clearSnapshot = true } = {}) {
+  if (clearSnapshot) state.lastVerdict = null;
   if (!dom.verdictWrapper) return;
   dom.verdictWrapper.classList.remove('is-open');
 }
@@ -1081,9 +1086,28 @@ function showPresenterVerdict({
   solveCompactLabel = '',
   raeWord = '',
   retryLabel = '',
+  retryAction = null,
   onRetry = null,
 }) {
   if (!dom.verdictWrapper) return;
+  state.lastVerdict = {
+    presenter,
+    variant,
+    title,
+    body,
+    verdictWord,
+    verdictNumber,
+    verdictMeta,
+    wordStatus,
+    accentHeadline,
+    accentCorrection,
+    showSolveBtn,
+    solveLabel,
+    solveCompactLabel,
+    raeWord,
+    retryLabel,
+    retryAction: retryAction ? { ...retryAction } : null,
+  };
   const isLettersPresenter = presenter === 'letters';
   dom.verdictAvatar.className = `presenter-avatar is-md ${isLettersPresenter ? 'is-letters-guide' : 'is-numbers-guide'}`;
   const targetAvatarUrl = isLettersPresenter ? AVATAR_URLS.letters : AVATAR_URLS.numbers;
@@ -1687,6 +1711,7 @@ async function checkViableLettersRack() {
     stopTimer();
     state.clock.consumeEndOnce();
     state.lettersRevealed = true;
+    state.lettersCloseReason = 'dead-rack';
     clearWordFeedback();
     showPresenterVerdict({
       presenter: 'letters',
@@ -1695,6 +1720,7 @@ async function checkViableLettersRack() {
       body: 'No encontramos palabras de 5 o más letras en nuestro diccionario con estas 10 letras. Hemos parado el tiempo para que puedas hacer una tirada nueva.',
       showSolveBtn: false,
     });
+    syncPhaseUI();
     syncLettersUI();
   }
 }
@@ -1725,6 +1751,7 @@ function loadLettersBoard(letters, { phase = 'playing', startTimer = true } = {}
   state.lockedWord = '';
   cancelLetterGesture({ suppressClick: false });
   state.lettersDraftRev++;
+  state.pendingWordSubmissions = [];
   state.rejectedWord = null;
   state.lettersRevealed = false;
   state.lettersChecking = false;
@@ -2691,6 +2718,7 @@ async function announceLettersMaxOnTimeUp({ playFailAudio = false, reason = 'tim
         title: 'No he podido comprobarla.',
         body: 'Comprueba tu conexión y vuelve a intentarlo.',
         retryLabel: 'Reintentar',
+        retryAction: { kind: 'timeup', reason },
         onRetry: () => announceLettersMaxOnTimeUp({ playFailAudio: false, reason }),
       });
       syncPhaseUI();
@@ -2766,6 +2794,7 @@ async function evaluateDeferredWord(wordToCheck, { playFailAudio = false } = {})
         title: 'No he podido comprobarla.',
         body: `Conservamos «${rawWord.toUpperCase()}». Comprueba tu conexión y vuelve a intentarlo.`,
         retryLabel: 'Reintentar',
+        retryAction: { kind: 'deferred', word: rawWord },
         onRetry: () => evaluateDeferredWord(rawWord),
       });
       syncPhaseUI();
@@ -2857,8 +2886,16 @@ async function evaluateDeferredWord(wordToCheck, { playFailAudio = false } = {})
   syncLettersUI();
 }
 
-function evaluateClosedLettersRound({ reason, playAudio = true, fromPause = false } = {}) {
+async function evaluateClosedLettersRound({ reason, playAudio = true, fromPause = false } = {}) {
   if (state.discipline !== 'letters') return;
+  const token = state.roundToken;
+  if (state.pendingWordSubmissions.length > 0) {
+    state.lettersChecking = true;
+    syncPhaseUI();
+    await Promise.allSettled(state.pendingWordSubmissions.slice());
+    if (token !== state.roundToken || state.discipline !== 'letters') return;
+    state.lettersChecking = false;
+  }
   if (!state.liveValidateWords && !state.lettersRevealed) {
     const currentRaw = state.wordSlots.map((s) => s.char).join('');
     // En cierre desde el tablero (borrador vacío) solo cuenta lockedWord;
@@ -3000,62 +3037,97 @@ async function submitCurrentWord({ fromKeyboardEnter = false } = {}) {
     return;
   }
   const token = state.roundToken;
+  const draftRevAtSubmit = state.lettersDraftRev;
+  const reqId = ++state.wordSubmitSeq;
 
-  if (!isDictionaryLoaded()) {
-    showWordFeedback('Cargando diccionario…', 'pending', { persist: true });
-    try {
-      await loadDictionary(`/words-es.txt?v=${APP_VERSION}`);
-    } catch {
-      if (token !== state.roundToken) return;
-      showWordFeedback('✕ No hemos podido comprobar tu palabra. Inténtalo de nuevo', 'error');
+  const pendingTask = (async () => {
+    if (!isDictionaryLoaded()) {
+      showWordFeedback('Cargando diccionario…', 'pending', { persist: true });
+      try {
+        await loadDictionary(`/words-es.txt?v=${APP_VERSION}`);
+      } catch {
+        if (token !== state.roundToken || state.discipline !== 'letters') return;
+        if (state.phase === 'playing' && !state.lettersCloseReason && !state.lettersRevealed) {
+          showWordFeedback('✕ No hemos podido comprobar tu palabra. Inténtalo de nuevo', 'error');
+        }
+        return;
+      }
+    }
+
+    // Descartar si ya cambió de ronda o disciplina (nunca escribir en otra ronda)
+    if (token !== state.roundToken || state.discipline !== 'letters') return;
+
+    const roundClosedDuringWait = Boolean(state.lettersCloseReason || state.lettersRevealed);
+    const check = validateWord(currentRaw, { requireAccents: state.requireAccents });
+
+    if (!check.valid) {
+      if (!roundClosedDuringWait && state.phase === 'playing' && state.wordSubmitSeq === reqId) {
+        if (check.reason === 'accent') {
+          showWordFeedback('⚠ Revisa la tilde (toca la vocal o ´)', 'warn');
+        } else if (check.reason === 'short') {
+          showWordFeedback('⚠ Mínimo 5 letras', 'warn');
+        } else {
+          showWordFeedback('✕ No encontramos esta palabra en nuestro diccionario', 'error');
+        }
+      }
       return;
     }
-  }
 
-  if (token !== state.roundToken || state.discipline !== 'letters' || state.phase !== 'playing') return;
-
-  const check = validateWord(currentRaw, { requireAccents: state.requireAccents });
-
-  if (!check.valid) {
-    if (check.reason === 'accent') {
-      showWordFeedback('⚠ Revisa la tilde (toca la vocal o ´)', 'warn');
-    } else if (check.reason === 'short') {
-      showWordFeedback('⚠ Mínimo 5 letras', 'warn');
-    } else {
-      showWordFeedback('✕ No encontramos esta palabra en nuestro diccionario', 'error');
+    const canonical = check.canonical;
+    const alreadyFound = state.foundWords.some((w) => w.word === canonical);
+    if (alreadyFound) {
+      if (!roundClosedDuringWait && state.phase === 'playing' && state.wordSubmitSeq === reqId) {
+        showWordFeedback(`⚠ Ya encontraste «${canonical}»`, 'warn');
+      }
+      return;
     }
-    return;
-  }
 
-  const canonical = check.canonical;
-  const alreadyFound = state.foundWords.some((w) => w.word === canonical);
-  if (alreadyFound) {
-    showWordFeedback(`⚠ Ya encontraste «${canonical}»`, 'warn');
-    return;
-  }
+    const prevBest = state.foundWords.reduce((m, w) => Math.max(m, w.length), 0);
+    state.foundWords.unshift({ word: canonical, length: canonical.length });
+    renderFoundWords();
 
-  const prevBest = state.foundWords.reduce((m, w) => Math.max(m, w.length), 0);
-  state.foundWords.unshift({ word: canonical, length: canonical.length });
-  renderFoundWords();
+    if (!roundClosedDuringWait && state.phase === 'playing') {
+      const isMax = celebrateIfMaxLetters(canonical);
+      if (!isMax && canonical.length > prevBest) {
+        playExactChime();
+      }
+      showWordFeedback(`✓ Válida: ${canonical.toUpperCase()} · ${canonical.length} letras`, 'valid');
+    }
 
-  const isMax = celebrateIfMaxLetters(canonical);
-  if (!isMax && canonical.length > prevBest) {
-    playExactChime();
-  }
+    // Limpiar el borrador SOLO si sigue siendo exactamente el que se envió (A5)
+    if (
+      shouldClearLettersDraftAfterAsyncSubmit({
+        submitRoundToken: token,
+        currentRoundToken: state.roundToken,
+        submitDraftRev: draftRevAtSubmit,
+        currentDraftRev: state.lettersDraftRev,
+        discipline: state.discipline,
+        phase: state.phase,
+        roundClosed: roundClosedDuringWait,
+      })
+    ) {
+      for (const slot of state.wordSlots) {
+        const tile = state.letterTiles.find((t) => t.id === slot.tileId);
+        if (tile) tile.used = false;
+      }
+      state.wordSlots = [];
+      state.letterUndoDraft = null;
+      state.accentArmed = false;
+      state.lettersDraftRev++;
+      renderWordSlots();
+      syncLettersUI();
+      if (document.activeElement === dom.btnLetterSubmit) {
+        dom.btnLetterSubmit.blur();
+      }
+    }
+  })();
 
-  showWordFeedback(`✓ Válida: ${canonical.toUpperCase()} · ${canonical.length} letras`, 'valid');
-
-  for (const slot of state.wordSlots) {
-    const tile = state.letterTiles.find((t) => t.id === slot.tileId);
-    if (tile) tile.used = false;
-  }
-  state.wordSlots = [];
-  state.letterUndoDraft = null;
-  state.accentArmed = false;
-  renderWordSlots();
-  syncLettersUI();
-  if (document.activeElement === dom.btnLetterSubmit) {
-    dom.btnLetterSubmit.blur();
+  state.pendingWordSubmissions.push(pendingTask);
+  try {
+    await pendingTask;
+  } finally {
+    const idx = state.pendingWordSubmissions.indexOf(pendingTask);
+    if (idx !== -1) state.pendingWordSubmissions.splice(idx, 1);
   }
 }
 
@@ -4324,8 +4396,18 @@ function captureSession(discipline, mode) {
     wordSlots: state.wordSlots.map((s) => ({ ...s })),
     foundWords: state.foundWords.map((w) => ({ ...w })),
     lockedWord: state.lockedWord,
+    rejectedWord: state.rejectedWord ? { ...state.rejectedWord } : null,
     lettersRevealed: state.lettersRevealed,
     lettersCloseReason: state.lettersCloseReason,
+    lettersChecking: state.lettersChecking,
+    lastVerdict: state.lastVerdict
+      ? {
+          ...state.lastVerdict,
+          retryAction: state.lastVerdict.retryAction
+            ? { ...state.lastVerdict.retryAction }
+            : null,
+        }
+      : null,
     accentArmed: false,
     timeLeft: state.timeLeft,
     remainingMs: state.remainingMs,
@@ -4366,9 +4448,11 @@ function restoreSession(snap) {
   state.letterUndoDraft = null;
   state.foundWords = (snap.foundWords || []).map((w) => ({ ...w }));
   state.lockedWord = snap.lockedWord || '';
+  state.rejectedWord = snap.rejectedWord ? { ...snap.rejectedWord } : null;
   state.lettersRevealed = Boolean(snap.lettersRevealed);
   state.lettersCloseReason = snap.lettersCloseReason || null;
   state.lettersChecking = false;
+  state.pendingWordSubmissions = [];
   lettersFinishGuard.reset();
   submitPressFromPointer = false;
   state.wasLettersResultMode = false;
@@ -4416,6 +4500,36 @@ function restoreSession(snap) {
   }
   updateTimerVisual();
 
+  // A3: Reconstruir tarjeta de veredicto sin efectos secundarios (sin confeti, sonido ni recálculo)
+  if (snap.lastVerdict) {
+    const v = snap.lastVerdict;
+    let onRetry = null;
+    if (v.retryAction?.kind === 'deferred' && v.retryAction.word) {
+      const retryWord = v.retryAction.word;
+      onRetry = () => evaluateDeferredWord(retryWord);
+    } else if (v.retryAction?.kind === 'timeup') {
+      const retryReason = v.retryAction.reason || 'timeout';
+      onRetry = () => announceLettersMaxOnTimeUp({ playFailAudio: false, reason: retryReason });
+    }
+    showPresenterVerdict({
+      ...v,
+      onRetry,
+    });
+  } else if (
+    state.discipline === 'letters' &&
+    snap.lettersChecking &&
+    (state.lettersCloseReason || state.timeLeft === 0)
+  ) {
+    // Si salió mientras comprobaba el diccionario al cierre, reanudar en silencio
+    evaluateClosedLettersRound({
+      reason: state.lettersCloseReason || 'timeout',
+      playAudio: false,
+      fromPause: false,
+    });
+  } else {
+    hidePresenterVerdict();
+  }
+
   // En Directo, una ronda activa ('playing' no cerrada) debe descontar el tiempo fuera y seguir corriendo
   if (
     state.mode === 'live' &&
@@ -4448,15 +4562,15 @@ function goHome() {
   clearTimeout(optimalRevealTimeout);
   cancelCountdown();
   stopTimer();
-  hidePresenterVerdict();
   hideCapicuaPeek();
   if (dom.vowelPromptWrapper) dom.vowelPromptWrapper.classList.remove('is-open');
-  if (state.mode === 'solo' && state.phase === 'playing') {
+  if (state.mode === 'solo' && state.phase === 'playing' && !isRoundDefinitivelyFinishedNow()) {
     state.phase = 'paused';
   }
   if (state.phase !== 'vowel-pick') {
     sessions[sessionKey(state.discipline, state.mode)] = captureSession(state.discipline, state.mode);
   }
+  hidePresenterVerdict();
   dom.liveWrapper.classList.remove('is-open');
   dom.lettersLiveWrapper.classList.remove('is-open');
   state.phase = 'welcome';
@@ -4473,7 +4587,6 @@ function switchContext(nextDiscipline, nextMode, { autoStartIfFresh = false } = 
   clearTimeout(optimalRevealTimeout);
   cancelCountdown();
   stopTimer();
-  hidePresenterVerdict();
   hideCapicuaPeek();
   if (dom.vowelPromptWrapper) dom.vowelPromptWrapper.classList.remove('is-open');
   if (!wasWelcome && state.phase !== 'vowel-pick') {
@@ -4488,6 +4601,7 @@ function switchContext(nextDiscipline, nextMode, { autoStartIfFresh = false } = 
       sessions[prevKey] = prevSnap;
     }
   }
+  hidePresenterVerdict();
 
   state.discipline = nextDiscipline;
   state.mode = nextMode;
