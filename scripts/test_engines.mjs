@@ -24,6 +24,7 @@ import {
   applyTargetDigit,
   canExecuteRoundShortcut,
   canShowNumbersQuickFinish,
+  canStartRoundTimer,
   clearLettersDraftState,
   computeLettersInsertIndex,
   computeLettersPrimaryAction,
@@ -1718,6 +1719,71 @@ await test('Interrupción iOS, rechazo de resume(), silencio en preescucha, paus
   hManual.getPendingResume().resolve();
   await Promise.resolve();
   assert.equal(hManual.getCtx().state, 'suspended');
+});
+
+console.log('\n=== 15. Regresión: arranque del reloj de Letras tras cierre manual de Cifras ===');
+
+await test('canStartRoundTimer e isRoundDefinitivelyFinished permiten arrancar Letras aunque Cifras tuviera numbersFinishedManually=true', () => {
+  // Escenario real de TV: jugador se planta en Cifras en directo (numbersFinishedManually=true, numbersCloseReason='manual')
+  // y cambia a Letras en directo (30s): Letras NO está terminada y su temporizador DEBE arrancar
+  const lettersAfterNumbersPlantarme = {
+    discipline: 'letters',
+    phase: 'playing',
+    timerEnabled: true,
+    timeLeft: 30,
+    exactReached: true,
+    numbersCloseReason: 'manual',
+    numbersAbandoned: true,
+    numbersFinishedManually: true,
+    lettersRevealed: false,
+    lettersChecking: false,
+    lettersCloseReason: null,
+  };
+  const finishedInLetters = isRoundDefinitivelyFinished(lettersAfterNumbersPlantarme);
+  assert.equal(finishedInLetters, false);
+  assert.equal(
+    canStartRoundTimer({
+      timerEnabled: true,
+      phase: 'playing',
+      isFinished: finishedInLetters,
+    }),
+    true
+  );
+
+  // Y a la inversa: Cifras en directo arranca aunque Letras tuviera lettersRevealed=true
+  const numbersAfterLettersClose = {
+    discipline: 'numbers',
+    phase: 'playing',
+    timerEnabled: true,
+    timeLeft: 45,
+    exactReached: false,
+    numbersCloseReason: null,
+    numbersAbandoned: false,
+    numbersFinishedManually: false,
+    lettersRevealed: true,
+    lettersChecking: false,
+    lettersCloseReason: 'manual',
+  };
+  const finishedInNumbers = isRoundDefinitivelyFinished(numbersAfterLettersClose);
+  assert.equal(finishedInNumbers, false);
+  assert.equal(
+    canStartRoundTimer({
+      timerEnabled: true,
+      phase: 'playing',
+      isFinished: finishedInNumbers,
+    }),
+    true
+  );
+
+  // En cambio, una ronda ya cerrada en su propia disciplina NO vuelve a arrancar el reloj
+  assert.equal(
+    canStartRoundTimer({
+      timerEnabled: true,
+      phase: 'playing',
+      isFinished: true,
+    }),
+    false
+  );
 });
 
 console.log(`\n=== Resumen motores JS ===`);

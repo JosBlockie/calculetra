@@ -186,6 +186,18 @@ export function isRoundDefinitivelyFinished({
 }
 
 /**
+ * Determina si el reloj de la ronda actual puede arrancar.
+ * Nunca bloquea Letras por banderas residuales de cierre de Cifras (ni viceversa).
+ */
+export function canStartRoundTimer({
+  timerEnabled = true,
+  phase = 'welcome',
+  isFinished = false,
+} = {}) {
+  return Boolean(timerEnabled && phase === 'playing' && !isFinished);
+}
+
+/**
  * Función pura única para calcular la mejor aproximación del jugador en Cifras.
  * - Solo considera resultados derivados presentes (incluidos intermedios ya usados).
  * - Nunca elige fichas originales ni operaciones deshechas.

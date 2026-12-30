@@ -8,6 +8,7 @@ import {
   applyTargetDigit,
   canExecuteRoundShortcut,
   canShowNumbersQuickFinish,
+  canStartRoundTimer,
   clearLettersDraftState,
   cloneLiveNumbersDraft,
   computeLettersInsertIndex,
@@ -127,7 +128,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.5.42';
+const APP_VERSION = '1.5.43';
 const AVATAR_IMG_VERSION = '1.5.1';
 const AVATAR_URLS = {
   aitor: `/img/A.png?v=${AVATAR_IMG_VERSION}`,
@@ -1598,6 +1599,10 @@ function loadLettersBoard(letters, { phase = 'playing', startTimer = true } = {}
   state.wasLettersResultMode = false;
   state.accentArmed = false;
   state.exactReached = false;
+  state.numbersAbandoned = false;
+  state.numbersFinishedManually = false;
+  state.numbersCloseReason = null;
+  numbersQuickFinishCapture = null;
 
   renderLetterTiles();
   renderWordSlots();
@@ -2372,6 +2377,11 @@ function resetLettersRound() {
   submitPressFromPointer = false;
   state.lettersResultGuardUntil = 0;
   state.wasLettersResultMode = false;
+  state.exactReached = false;
+  state.numbersAbandoned = false;
+  state.numbersFinishedManually = false;
+  state.numbersCloseReason = null;
+  numbersQuickFinishCapture = null;
   renderWordSlots();
   renderFoundWords();
   if (state.timerEnabled) {
@@ -3054,6 +3064,9 @@ function loadBoard(target, numbers, { phase = 'playing', startTimer = true } = {
   state.numbersFinishedManually = false;
   state.numbersCloseReason = null;
   numbersQuickFinishCapture = null;
+  state.lettersRevealed = false;
+  state.lettersChecking = false;
+  state.lettersCloseReason = null;
   state.tiles = numbers.map((val) => ({
     id: state.nextTileId++,
     value: val,
@@ -3608,6 +3621,9 @@ function resetCalculations() {
   state.numbersCloseReason = null;
   numbersQuickFinishCapture = null;
   state.exactReached = false;
+  state.lettersRevealed = false;
+  state.lettersChecking = false;
+  state.lettersCloseReason = null;
   state.phase = 'playing';
   state.steps = [];
   state.tiles = state.tiles.filter((t) => !t.isDerived);
@@ -4022,14 +4038,28 @@ function syncClockAndSchedule({ allowTickAudio = true } = {}) {
 }
 
 function startTimer() {
-  if (!state.timerEnabled || state.exactReached || state.numbersAbandoned || state.numbersFinishedManually) {
+  if (
+    !canStartRoundTimer({
+      timerEnabled: state.timerEnabled,
+      phase: state.phase,
+      isFinished: isRoundDefinitivelyFinishedNow(),
+    })
+  ) {
     return;
+  }
+  if (
+    typeof document !== 'undefined' &&
+    document.visibilityState === 'visible' &&
+    visibilityLifecycle.isHidden()
+  ) {
+    visibilityLifecycle.reset();
   }
   if (!state.clock.start(performance.now())) return;
   clearTimeout(state.timerInterval);
   clearInterval(state.timerInterval);
   clearSubTickTimeouts();
   state.timerRunning = true;
+  gameAudio.notifyRoundStateChanged();
   const snap = state.clock.sync(performance.now());
   state.remainingMs = snap.remainingMs;
   state.timeLeft = snap.displaySeconds;
@@ -4110,6 +4140,8 @@ function captureSession(discipline, mode) {
     accentArmed: false,
     timeLeft: state.timeLeft,
     remainingMs: state.remainingMs,
+    capturedAtWallMs:
+      mode === 'live' && savedPhase === 'playing' ? Date.now() : null,
     hasActiveLiveRound: state.hasActiveLiveRound,
     hasActiveLiveLetters: state.hasActiveLiveLetters,
     liveDraft: cloneLiveNumbersDraft(state.liveDraft),
@@ -4178,6 +4210,29 @@ function restoreSession(snap) {
     syncUI();
   }
   updateTimerVisual();
+
+  // En Directo, una ronda activa ('playing' no cerrada) debe descontar el tiempo fuera y seguir corriendo
+  if (
+    state.mode === 'live' &&
+    state.phase === 'playing' &&
+    state.timerEnabled &&
+    !isRoundDefinitivelyFinishedNow()
+  ) {
+    const elapsedWallMs =
+      typeof snap.capturedAtWallMs === 'number'
+        ? Math.max(0, Date.now() - snap.capturedAtWallMs)
+        : 0;
+    const nextRemMs = Math.max(0, state.remainingMs - elapsedWallMs);
+    if (nextRemMs <= 0) {
+      state.clock.reset(1);
+      finalizeRoundOnTimeUp({ playAudio: false });
+    } else {
+      state.remainingMs = nextRemMs;
+      state.timeLeft = Math.ceil(nextRemMs / 1000);
+      state.clock.setRemainingMs(nextRemMs);
+      startTimer();
+    }
+  }
 }
 
 function goHome() {
