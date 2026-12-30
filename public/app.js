@@ -132,7 +132,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.5.45';
+const APP_VERSION = '1.5.46';
 const AVATAR_IMG_VERSION = '1.5.1';
 const AVATAR_URLS = {
   aitor: `/img/A.png?v=${AVATAR_IMG_VERSION}`,
@@ -1485,8 +1485,9 @@ function startSoloNumbersDeal() {
     btn.classList.remove('is-deal-pop');
   }
 
+  const INITIAL_DELAY_MS = 1000;
   const STEP_MS = 280;
-  const ROULETTE_START_MS = 6 * STEP_MS + 180;
+  const ROULETTE_START_MS = INITIAL_DELAY_MS + 6 * STEP_MS + 180;
   const ROULETTE_DURATION_MS = 950;
   const LOCK_AT_MS = ROULETTE_START_MS + ROULETTE_DURATION_MS;
 
@@ -1500,7 +1501,10 @@ function startSoloNumbersDeal() {
     const elapsed = performance.now() - t0;
 
     // Reveal each tile AND fire its zero-latency Web Audio pop on the exact same frame
-    while (revealedCount < tileBtns.length && elapsed >= revealedCount * STEP_MS) {
+    while (
+      revealedCount < tileBtns.length &&
+      elapsed >= INITIAL_DELAY_MS + revealedCount * STEP_MS
+    ) {
       const btn = tileBtns[revealedCount];
       btn.classList.remove('is-deal-hidden');
       btn.classList.add('is-deal-pop');
@@ -1561,8 +1565,9 @@ function startSoloLettersDeal(vowelOverride = null) {
     btn.classList.remove('is-deal-pop');
   }
 
+  const INITIAL_DELAY_MS = 1000;
   const STEP_MS = 800;
-  const START_AT_MS = 9 * STEP_MS + 650;
+  const START_AT_MS = INITIAL_DELAY_MS + 9 * STEP_MS + 650;
   const t0 = performance.now();
   let revealedCount = 0;
 
@@ -1571,7 +1576,10 @@ function startSoloLettersDeal(vowelOverride = null) {
     const elapsed = performance.now() - t0;
 
     // Reveal each letter AND fire its zero-latency Web Audio pop on the exact same frame
-    while (revealedCount < tileBtns.length && elapsed >= revealedCount * STEP_MS) {
+    while (
+      revealedCount < tileBtns.length &&
+      elapsed >= INITIAL_DELAY_MS + revealedCount * STEP_MS
+    ) {
       const btn = tileBtns[revealedCount];
       btn.classList.remove('is-deal-hidden');
       btn.classList.add('is-deal-pop');

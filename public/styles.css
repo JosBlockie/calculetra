@@ -3150,6 +3150,27 @@ select:focus-visible {
   background: color-mix(in srgb, var(--danger) 9%, var(--surface-solid));
 }
 
+.verdict-card.is-numbers-verdict.is-celebrate {
+  border-color: var(--success);
+  background: color-mix(in srgb, var(--success) 13%, var(--surface-solid));
+}
+
+.verdict-card.is-numbers-verdict.is-celebrate .verdict-word-text {
+  color: var(--success);
+}
+
+.verdict-card.is-numbers-verdict.is-celebrate .verdict-footer {
+  border-top-color: color-mix(in srgb, var(--success) 32%, transparent);
+}
+
+.verdict-card.is-numbers-verdict.is-celebrate .verdict-footer-solve {
+  color: var(--success);
+}
+
+.verdict-card.is-numbers-verdict.is-celebrate .verdict-footer-solve:hover {
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+}
+
 .verdict-top {
   display: flex;
   align-items: center;
