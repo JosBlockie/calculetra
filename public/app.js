@@ -132,7 +132,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.5.46';
+const APP_VERSION = '1.5.47';
 const AVATAR_IMG_VERSION = '1.5.1';
 const AVATAR_URLS = {
   aitor: `/img/A.png?v=${AVATAR_IMG_VERSION}`,
@@ -2679,9 +2679,11 @@ async function announceLettersMaxOnTimeUp({ playFailAudio = false, reason = 'tim
       state.foundWords[0]
     );
     const summary = getLettersSolverSummaryForVerdict(best.word);
+    const reachedMax =
+      summary.maxLength > 0 && countWordLetters(best.word) >= summary.maxLength;
     showPresenterVerdict({
       presenter: 'helena',
-      variant: 'celebrate',
+      variant: reachedMax ? 'celebrate' : 'info',
       verdictWord: best.word,
       wordStatus: 'valid',
       body: formatLettersDistanceCopy(countWordLetters(best.word), summary.maxLength),
@@ -2810,7 +2812,7 @@ async function evaluateDeferredWord(wordToCheck, { playFailAudio = false } = {})
     const summary = getLettersSolverSummaryForVerdict(canonical);
     showPresenterVerdict({
       presenter: 'helena',
-      variant: 'celebrate',
+      variant: 'info',
       verdictWord: canonical,
       wordStatus: 'valid',
       body: formatLettersDistanceCopy(countWordLetters(canonical), summary.maxLength),
@@ -3957,7 +3959,7 @@ function updateTimerVisual() {
   dom.numbersTimerFill.style.transform = `scaleX(${ratio})`;
   dom.numbersTimerFill.classList.remove('is-warning', 'is-urgent', 'is-exact', 'is-paused');
   dom.numbersTimerTrack.hidden = !state.timerEnabled || lettersClosedManually || numbersClosedManually;
-  dom.btnNumbersPause.hidden = isFinished || isDealing || lettersResultMode || lettersClosedManually;
+  dom.btnNumbersPause.hidden = isFinished || lettersResultMode || lettersClosedManually;
 
   if (dom.btnPauseIconPause) dom.btnPauseIconPause.toggleAttribute('hidden', !state.timerEnabled);
   if (dom.btnPauseIconOptions) dom.btnPauseIconOptions.toggleAttribute('hidden', state.timerEnabled);
@@ -5353,6 +5355,34 @@ function openModalDialog(dialog, opener = document.activeElement) {
 }
 
 function setupDialogs() {
+  const pointerReturn = 'data-pointer-return';
+  const resetSolutionFocus = () => {
+    document.getElementById('verdict-solve-btn')?.removeAttribute(pointerReturn);
+  };
+  document.addEventListener(
+    'pointerdown',
+    (event) => {
+      const opener = document.getElementById('verdict-solve-btn');
+      if (!opener) return;
+      if (dom.solverDialog.open || opener.contains(event.target)) {
+        opener.setAttribute(pointerReturn, '');
+      } else {
+        opener.removeAttribute(pointerReturn);
+      }
+    },
+    true
+  );
+  document.addEventListener('keydown', resetSolutionFocus, true);
+  document.addEventListener(
+    'focusout',
+    (event) => {
+      if (event.target.id === 'verdict-solve-btn' && !dom.solverDialog.open) {
+        resetSolutionFocus();
+      }
+    },
+    true
+  );
+
   const dialogs = [dom.settingsDialog, dom.solverDialog, dom.helpDialog];
 
   for (const dialog of dialogs) {
