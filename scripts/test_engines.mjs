@@ -2054,6 +2054,99 @@ await test('Atril sin solución (dead-rack) cierra Letras en modo resultado con 
   assert.equal(isLettersResultMode(deadRackState), true);
 });
 
+console.log('\n=== 18. Entrega 2 (B3, B4): pausa al límite real y carrera de AudioContext.resume() ===');
+
+await test('B3: createRoundClock.isExpired detecta plazo vencido antes del siguiente tick visual', () => {
+  const clock = createRoundClock(30);
+  clock.start(1000);
+  assert.equal(clock.isExpired(30999), false);
+  assert.equal(clock.isExpired(31000), true);
+  // El cierre único sigue garantizado aunque se intente pausar/cerrar en el mismo instante
+  assert.equal(clock.consumeEndOnce(), true);
+  assert.equal(clock.consumeEndOnce(), false);
+});
+
+await test('B4: dos AudioContext.resume() resueltos en orden inverso no suspenden la ronda activa', async () => {
+  let soundEnabled = true;
+  let pageVisible = true;
+  let suspendCalls = 0;
+  const resolvers = [];
+  const fakeCtx = {
+    state: 'suspended',
+    sampleRate: 44100,
+    currentTime: 0,
+    destination: {},
+    resume() {
+      return new Promise((resolve) => {
+        resolvers.push(() => {
+          fakeCtx.state = 'running';
+          resolve();
+        });
+      });
+    },
+    suspend() {
+      suspendCalls++;
+      fakeCtx.state = 'suspended';
+      return Promise.resolve();
+    },
+    createBuffer(ch, len, sr) {
+      return {
+        length: len,
+        sampleRate: sr,
+        copyToChannel() {},
+        getChannelData() {
+          return new Float32Array(len);
+        },
+      };
+    },
+    createGain() {
+      return { gain: { value: 1 }, connect() {}, disconnect() {} };
+    },
+    createBufferSource() {
+      return { buffer: null, connect() {}, start() {}, stop() {}, disconnect() {}, onended: null };
+    },
+  };
+
+  const audio = createGameAudioController({
+    createContext: () => fakeCtx,
+    isSoundEnabled: () => soundEnabled,
+    isPageVisible: () => pageVisible,
+    isRoundActive: () => true,
+  });
+
+  // 1) Ronda 1 pide resume() (promesa #1 queda pendiente)
+  audio.unlockFromGesture();
+  assert.equal(resolvers.length, 1);
+
+  // 2) Cambia de ronda (incrementa generation) y vuelve a pedir resume() (promesa #2)
+  audio.cancelRoundSounds({ keepResult: false });
+  fakeCtx.state = 'suspended';
+  audio.unlockFromGesture();
+  assert.equal(resolvers.length, 2);
+
+  // 3) Se resuelve primero la promesa #2 (ronda actual) -> contexto queda running
+  resolvers[1]();
+  await Promise.resolve();
+  assert.equal(fakeCtx.state, 'running');
+  assert.equal(suspendCalls, 0);
+
+  // 4) Ahora se resuelve tarde la promesa #1 (generación antigua) -> NO debe suspender el contexto vigente!
+  resolvers[0]();
+  await Promise.resolve();
+  assert.equal(fakeCtx.state, 'running');
+  assert.equal(suspendCalls, 0);
+
+  // 5) En cambio, si el usuario silencia o se oculta la página antes de resolverse la última promesa, SÍ suspende
+  fakeCtx.state = 'suspended';
+  audio.unlockFromGesture();
+  assert.equal(resolvers.length, 3);
+  soundEnabled = false;
+  resolvers[2]();
+  await Promise.resolve();
+  assert.equal(suspendCalls, 1);
+  assert.equal(fakeCtx.state, 'suspended');
+});
+
 console.log(`\n=== Resumen motores JS ===`);
 console.log(`  Pasadas: ${passed} | Fallidas: ${failed}`);
 if (failed > 0) process.exit(1);

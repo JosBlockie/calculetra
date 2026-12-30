@@ -1493,6 +1493,7 @@ export function createGameAudioController({
   const bufferCache = new Map();
   const activeEntries = new Set();
   let generation = 0;
+  let resumeSeq = 0;
   let idleTimerId = null;
   let ambientConfigured = false;
   let stateListenerBound = false;
@@ -1621,13 +1622,20 @@ export function createGameAudioController({
       if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
         // Solo intentamos reanudar un contexto interrumpido desde un gesto válido o si ya estaba desbloqueado
         if (fromUserGesture || ctx.state === 'suspended') {
+          const targetInstance = ctx;
+          const reqSeq = ++resumeSeq;
           const resumeGen = generation;
-          if (typeof ctx.resume === 'function') {
-            Promise.resolve(ctx.resume())
+          if (typeof targetInstance.resume === 'function') {
+            Promise.resolve(targetInstance.resume())
               .then(() => {
+                // B4: Una promesa antigua de resume() nunca debe suspender una activación más reciente
+                if (reqSeq !== resumeSeq || targetInstance !== ctx) return;
                 if (resumeGen !== generation || !isSoundEnabled() || !isPageVisible()) {
-                  if (ctx && ctx.state === 'running' && typeof ctx.suspend === 'function') {
-                    Promise.resolve(ctx.suspend()).catch(() => {});
+                  if (
+                    targetInstance.state === 'running' &&
+                    typeof targetInstance.suspend === 'function'
+                  ) {
+                    Promise.resolve(targetInstance.suspend()).catch(() => {});
                   }
                 }
               })

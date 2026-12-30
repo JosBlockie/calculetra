@@ -2676,7 +2676,7 @@ function formatLettersDistanceCopy(len, maxLen) {
   return 'Palabra válida en el diccionario.';
 }
 
-function celebrateIfMaxLetters(canonical, { isFinalResult = false } = {}) {
+function celebrateIfMaxLetters(canonical, { isFinalResult = false, playAudio = true } = {}) {
   const summary = getLettersSolverSummaryForVerdict(canonical);
   const maxLen = summary.maxLength;
   if (maxLen > 0 && countWordLetters(canonical) >= maxLen) {
@@ -2691,16 +2691,19 @@ function celebrateIfMaxLetters(canonical, { isFinalResult = false } = {}) {
       solveLabel: summary.invitation.label,
       solveCompactLabel: summary.invitation.compactLabel,
     });
-    if (isPageCurrentlyVisible()) {
+    if (playAudio && isPageCurrentlyVisible()) {
       playFanfare();
     }
-    launchConfetti();
+    if (playAudio) {
+      launchConfetti();
+    }
     return true;
   }
   return false;
 }
 
-async function announceLettersMaxOnTimeUp({ playFailAudio = false, reason = 'timeout' } = {}) {
+async function announceLettersMaxOnTimeUp({ playAudio = true, playFailAudio = null, reason = 'timeout' } = {}) {
+  const allowAudio = playFailAudio !== null ? Boolean(playFailAudio) : Boolean(playAudio);
   if (state.discipline !== 'letters') return;
   const token = state.roundToken;
   if (!isDictionaryLoaded()) {
@@ -2719,7 +2722,7 @@ async function announceLettersMaxOnTimeUp({ playFailAudio = false, reason = 'tim
         body: 'Comprueba tu conexión y vuelve a intentarlo.',
         retryLabel: 'Reintentar',
         retryAction: { kind: 'timeup', reason },
-        onRetry: () => announceLettersMaxOnTimeUp({ playFailAudio: false, reason }),
+        onRetry: () => announceLettersMaxOnTimeUp({ playAudio: false, reason }),
       });
       syncPhaseUI();
       syncLettersUI();
@@ -2752,7 +2755,7 @@ async function announceLettersMaxOnTimeUp({ playFailAudio = false, reason = 'tim
       solveCompactLabel: summary.invitation.compactLabel,
     });
   } else {
-    if (playFailAudio && isPageCurrentlyVisible()) {
+    if (allowAudio && isPageCurrentlyVisible()) {
       playTimeUp();
     }
     const summary = getLettersSolverSummaryForVerdict('');
@@ -2770,7 +2773,8 @@ async function announceLettersMaxOnTimeUp({ playFailAudio = false, reason = 'tim
   syncLettersUI();
 }
 
-async function evaluateDeferredWord(wordToCheck, { playFailAudio = false } = {}) {
+async function evaluateDeferredWord(wordToCheck, { playAudio = true, playFailAudio = null } = {}) {
+  const allowAudio = playFailAudio !== null ? Boolean(playFailAudio) : Boolean(playAudio);
   const rawWord = (wordToCheck || '').trim();
   if (rawWord.length < 5) return;
   const token = state.roundToken;
@@ -2795,7 +2799,7 @@ async function evaluateDeferredWord(wordToCheck, { playFailAudio = false } = {})
         body: `Conservamos «${rawWord.toUpperCase()}». Comprueba tu conexión y vuelve a intentarlo.`,
         retryLabel: 'Reintentar',
         retryAction: { kind: 'deferred', word: rawWord },
-        onRetry: () => evaluateDeferredWord(rawWord),
+        onRetry: () => evaluateDeferredWord(rawWord, { playAudio: false }),
       });
       syncPhaseUI();
       syncLettersUI();
@@ -2813,7 +2817,7 @@ async function evaluateDeferredWord(wordToCheck, { playFailAudio = false } = {})
   const check = validateWord(rawWord, { requireAccents: state.requireAccents });
 
   if (!check.valid) {
-    if (playFailAudio && isPageCurrentlyVisible()) {
+    if (allowAudio && isPageCurrentlyVisible()) {
       playTimeUp();
     }
     const summary = getLettersSolverSummaryForVerdict('');
@@ -2864,9 +2868,9 @@ async function evaluateDeferredWord(wordToCheck, { playFailAudio = false } = {})
   state.foundWords = [{ word: canonical, length: canonical.length }];
   renderFoundWords();
 
-  const isMax = celebrateIfMaxLetters(canonical, { isFinalResult: true });
+  const isMax = celebrateIfMaxLetters(canonical, { isFinalResult: true, playAudio: allowAudio });
   if (!isMax) {
-    if (isPageCurrentlyVisible()) {
+    if (allowAudio && isPageCurrentlyVisible()) {
       playExactChime();
     }
     const summary = getLettersSolverSummaryForVerdict(canonical);
@@ -2905,12 +2909,12 @@ async function evaluateClosedLettersRound({ reason, playAudio = true, fromPause 
         ? state.lockedWord
         : state.lockedWord || (currentRaw.length >= 5 ? currentRaw : '');
     if (candidate) {
-      evaluateDeferredWord(candidate, { playFailAudio: playAudio });
+      evaluateDeferredWord(candidate, { playAudio });
     } else {
-      announceLettersMaxOnTimeUp({ playFailAudio: playAudio, reason });
+      announceLettersMaxOnTimeUp({ playAudio, reason });
     }
   } else {
-    announceLettersMaxOnTimeUp({ playFailAudio: playAudio, reason });
+    announceLettersMaxOnTimeUp({ playAudio, reason });
   }
 }
 
@@ -3592,7 +3596,11 @@ function handleCircleClick() {
     return;
   }
 
-  // Currently playing -> ignore tap once timer has finished (0s)
+  // Currently playing -> consultar plazo real antes de pausar (B3)
+  if (state.timerEnabled && state.clock.isExpired(performance.now())) {
+    finalizeRoundOnTimeUp({ playAudio: true });
+    return;
+  }
   if (state.timerEnabled && state.timeLeft === 0) {
     return;
   }
@@ -4106,7 +4114,7 @@ function updateTimerVisual() {
   }
 }
 
-function celebrateOptimalApproximationOnTimeUp({ reason = 'timeout' } = {}) {
+function celebrateOptimalApproximationOnTimeUp({ reason = 'timeout', playAudio = true } = {}) {
   if (state.discipline !== 'numbers' || state.exactReached) return;
   const baseNumbers = state.tiles.filter((t) => !t.isDerived).map((t) => t.value);
   if (baseNumbers.length === 0) return;
@@ -4161,10 +4169,12 @@ function celebrateOptimalApproximationOnTimeUp({ reason = 'timeout' } = {}) {
         solveLabel: inv.label,
         solveCompactLabel: inv.compactLabel,
       });
-      if (isPageCurrentlyVisible()) {
+      if (playAudio && isPageCurrentlyVisible()) {
         playFanfare();
       }
-      launchConfetti();
+      if (playAudio) {
+        launchConfetti();
+      }
     }, 450);
     return;
   }
@@ -4229,7 +4239,7 @@ function finalizeRoundOnTimeUp({ playAudio = true } = {}) {
     state.numbersCloseReason = 'timeout';
     state.lettersResultGuardUntil = performance.now() + 360;
     renderNumbersOps();
-    celebrateOptimalApproximationOnTimeUp({ reason: 'timeout' });
+    celebrateOptimalApproximationOnTimeUp({ reason: 'timeout', playAudio: shouldEmitAudio });
     syncPhaseUI();
     syncUI();
   }
@@ -5005,6 +5015,9 @@ function handleLiveSetupKeydown(e) {
             state.liveKeyBuffer = key;
             state.liveKeyTimeout = setTimeout(commitLiveKeyBuffer, 550);
           }
+        } else if (state.liveDraft.step === 2) {
+          // B1: Confirmar la sexta ficha avanzó al objetivo -> reenviar este dígito una sola vez
+          handleLiveTargetDigit(key);
         }
       }
       return true;
@@ -5826,7 +5839,7 @@ function bindEvents() {
     (e) => {
       if (!document.body.classList.contains('is-scroll-locked')) return;
       if (e.touches && e.touches.length > 1) return;
-      if (e.target?.closest?.('dialog[open], .topbar')) return;
+      if (e.target?.closest?.('dialog[open], .topbar, .numbers-pause-card')) return;
       e.preventDefault();
     },
     { passive: false }
