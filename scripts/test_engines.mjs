@@ -34,6 +34,7 @@ import {
   createLettersFinishGuard,
   createLiveNumbersDraft,
   createRoundClock,
+  createSafeStorage,
   createVisibilityLifecycleController,
   decideLiveEntryAction,
   formatLetterCountLabel,
@@ -55,6 +56,7 @@ import {
   isRoundDefinitivelyFinished,
   moveLetterSlotInDraft,
   removeStepWithCascade,
+  resolveEffectiveRoundRules,
   returnLetterSlotToRack,
   shouldGlobalPauseResumeKey,
   toggleLiveSlotEdit,
@@ -1913,6 +1915,74 @@ await test('getNumbersSolverInvitation adapta el texto a exacto, aproximación y
     }),
     { show: true, label: 'Ver el cálculo encontrado', compactLabel: 'Ver solución' }
   );
+});
+
+console.log('\n=== 17. Entrega 2 (A1, A2, A6): preferencias seguras y reglas efectivas de ronda ===');
+
+await test('createSafeStorage tolera fallos en getter de localStorage, getItem y setItem (A6)', () => {
+  // 1) Getter lanza SecurityError al acceder a window.localStorage
+  const throwingGetter = createSafeStorage(() => {
+    throw new Error('SecurityError');
+  });
+  assert.equal(throwingGetter.getItem('calc-cifras-sound'), null);
+  assert.equal(throwingGetter.setItem('calc-cifras-sound', 'false'), false);
+  // Conserva la selección en memoria durante la sesión
+  assert.equal(throwingGetter.getItem('calc-cifras-sound'), 'false');
+
+  // 2) getItem lanza pero setItem funciona
+  const store = new Map();
+  const brokenRead = createSafeStorage(() => ({
+    getItem() {
+      throw new Error('ReadError');
+    },
+    setItem(k, v) {
+      store.set(k, v);
+    },
+  }));
+  assert.equal(brokenRead.getItem('k1'), null);
+  assert.equal(brokenRead.setItem('k1', 'v1'), true);
+  assert.equal(brokenRead.getItem('k1'), 'v1');
+
+  // 3) setItem lanza QuotaExceededError pero getItem funciona
+  const brokenWrite = createSafeStorage(() => ({
+    getItem(k) {
+      return store.has(k) ? store.get(k) : null;
+    },
+    setItem() {
+      throw new Error('QuotaExceededError');
+    },
+  }));
+  assert.equal(brokenWrite.setItem('calc-cifras-sound', 'false'), false);
+  assert.equal(brokenWrite.getItem('calc-cifras-sound'), 'false');
+});
+
+await test('resolveEffectiveRoundRules aísla Práctica vs Directo y congela reglas de ronda (A1, A2)', () => {
+  const prefs = {
+    infiniteTime: true,
+    largeCount: '3',
+    vowelCount: '5',
+    askVowelsEachRound: false,
+    requireAccents: false,
+    liveValidateWords: true,
+  };
+  const soloRules = resolveEffectiveRoundRules(prefs, 'solo');
+  assert.equal(soloRules.timerEnabled, false);
+  assert.equal(soloRules.liveValidateWords, true);
+  assert.equal(soloRules.requireAccents, false);
+  assert.equal(soloRules.largeCount, '3');
+  assert.equal(soloRules.vowelCount, '5');
+  assert.equal(soloRules.askVowelsEachRound, false);
+
+  // En Directo el reloj de TV SIEMPRE está activo aunque infiniteTime sea true
+  const liveRules = resolveEffectiveRoundRules(prefs, 'live');
+  assert.equal(liveRules.timerEnabled, true);
+  assert.equal(liveRules.liveValidateWords, true);
+
+  // Mutar prefs después no altera las reglas ya capturadas de la ronda en curso
+  prefs.liveValidateWords = false;
+  prefs.infiniteTime = false;
+  assert.equal(soloRules.liveValidateWords, true);
+  assert.equal(soloRules.timerEnabled, false);
 });
 
 console.log(`\n=== Resumen motores JS ===`);

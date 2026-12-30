@@ -19,6 +19,7 @@ import {
   createLettersFinishGuard,
   createLiveNumbersDraft,
   createRoundClock,
+  createSafeStorage,
   createVisibilityLifecycleController,
   decideLiveEntryAction,
   formatLetterCountLabel,
@@ -41,6 +42,7 @@ import {
   isRoundDefinitivelyFinished,
   moveLetterSlotInDraft,
   removeStepWithCascade,
+  resolveEffectiveRoundRules,
   returnLetterSlotToRack,
   shouldGlobalPauseResumeKey,
   toggleLiveSlotEdit,
@@ -164,13 +166,23 @@ const state = {
   discipline: 'numbers', // 'numbers' | 'letters'
   mode: 'solo', // 'solo' (Practicar) | 'live' (En directo)
   phase: 'welcome', // 'welcome' | 'countdown' | 'playing' | 'paused' | 'live-setup'
-  largeCount: 'auto', // 'auto' | '0' | '1' | '2' | '3' | '4'
-  vowelCount: 'auto', // 'auto' | '3' | '4' | '5' | '6'
+  // Preferencias guardadas (para próximas rondas; nunca mutan una ronda ya en curso)
+  prefs: {
+    largeCount: 'auto', // 'auto' | '0' | '1' | '2' | '3' | '4'
+    vowelCount: 'auto', // 'auto' | '3' | '4' | '5' | '6'
+    askVowelsEachRound: true,
+    infiniteTime: false,
+    requireAccents: true,
+    liveValidateWords: false, // false = programa real (valida al terminar), true = sobre la marcha
+  },
+  // Reglas efectivas congeladas para la ronda actual
+  largeCount: 'auto',
+  vowelCount: 'auto',
   askVowelsEachRound: true,
   infiniteTime: false,
   soundProfile: 'arcade', // Retro 8-bit fijo acorde con pixel-art
   requireAccents: true,
-  liveValidateWords: false, // false = programa real (valida al terminar), true = sobre la marcha
+  liveValidateWords: false,
   target: 0,
   tiles: [], // { id, value, isDerived, used, stepId }
   steps: [], // { id, aId, bId, aVal, bVal, op, result, resultTileId }
@@ -743,9 +755,11 @@ function syncSoundUI() {
   dom.btnSound.title = state.soundEnabled ? 'Sonido activado' : 'Sonido silenciado';
 }
 
+const safeStorage = createSafeStorage(() => window.localStorage);
+
 function toggleSound() {
   state.soundEnabled = !state.soundEnabled;
-  localStorage.setItem('calc-cifras-sound', String(state.soundEnabled));
+  safeStorage.setItem('calc-cifras-sound', String(state.soundEnabled));
   syncSoundUI();
   if (!state.soundEnabled) {
     clearSubTickTimeouts();
@@ -760,63 +774,78 @@ function toggleSound() {
    Settings & Persistence
    ========================================================================== */
 
-function syncEffectiveTimer() {
-  // Tiempo infinito desactiva el reloj en modo Práctica; En directo mantiene siempre el reloj de TV
-  state.timerEnabled = !(state.infiniteTime && state.mode === 'solo');
+function applyPrefsToNewRound({ mode = state.mode } = {}) {
+  const effective = resolveEffectiveRoundRules(state.prefs, mode);
+  state.timerEnabled = effective.timerEnabled;
+  state.infiniteTime = effective.infiniteTime;
+  state.largeCount = effective.largeCount;
+  state.vowelCount = effective.vowelCount;
+  state.askVowelsEachRound = effective.askVowelsEachRound;
+  state.requireAccents = effective.requireAccents;
+  state.liveValidateWords = effective.liveValidateWords;
+}
+
+function isRoundInFlight() {
+  return (
+    (state.phase === 'playing' && !isRoundDefinitivelyFinishedNow()) ||
+    state.phase === 'paused' ||
+    state.phase === 'dealing'
+  );
 }
 
 function loadPreferences() {
-  const savedTheme = localStorage.getItem('calc-cifras-theme');
+  const savedTheme = safeStorage.getItem('calc-cifras-theme');
   applyTheme(savedTheme || 'dark', false);
 
-  const savedInfinite = localStorage.getItem('calc-cifras-infinite-time');
+  const savedInfinite = safeStorage.getItem('calc-cifras-infinite-time');
   if (savedInfinite !== null) {
-    state.infiniteTime = savedInfinite === 'true';
+    state.prefs.infiniteTime = savedInfinite === 'true';
   }
-  syncEffectiveTimer();
 
-  const savedSound = localStorage.getItem('calc-cifras-sound');
+  const savedSound = safeStorage.getItem('calc-cifras-sound');
   if (savedSound !== null) {
     state.soundEnabled = savedSound === 'true';
   }
-  const savedUiSounds = localStorage.getItem('calc-cifras-ui-sounds');
+  const savedUiSounds = safeStorage.getItem('calc-cifras-ui-sounds');
   if (savedUiSounds !== null) {
     state.uiSoundsEnabled = savedUiSounds === 'true';
   }
   syncSoundUI();
   state.soundProfile = 'arcade';
 
-  const savedLarge = localStorage.getItem('calc-cifras-large');
+  const savedLarge = safeStorage.getItem('calc-cifras-large');
   if (savedLarge && ['auto', '0', '1', '2', '3', '4'].includes(savedLarge)) {
-    state.largeCount = savedLarge;
+    state.prefs.largeCount = savedLarge;
   }
 
-  const savedAskVowels = localStorage.getItem('calc-cifras-ask-vowels');
+  const savedAskVowels = safeStorage.getItem('calc-cifras-ask-vowels');
   if (savedAskVowels !== null) {
-    state.askVowelsEachRound = savedAskVowels === 'true';
+    state.prefs.askVowelsEachRound = savedAskVowels === 'true';
   }
 
-  const savedVowels = localStorage.getItem('calc-cifras-vowels');
+  const savedVowels = safeStorage.getItem('calc-cifras-vowels');
   if (savedVowels && ['auto', '3', '4', '5', '6'].includes(savedVowels)) {
-    state.vowelCount = savedVowels;
+    state.prefs.vowelCount = savedVowels;
   }
 
-  const savedAccents = localStorage.getItem('calc-cifras-accents');
+  const savedAccents = safeStorage.getItem('calc-cifras-accents');
   if (savedAccents !== null) {
-    state.requireAccents = savedAccents === 'true';
+    state.prefs.requireAccents = savedAccents === 'true';
   }
 
-  const savedLiveVal = localStorage.getItem('calc-cifras-live-validate');
+  const savedLiveVal = safeStorage.getItem('calc-cifras-live-validate');
   if (savedLiveVal !== null) {
-    state.liveValidateWords = savedLiveVal === 'true';
+    state.prefs.liveValidateWords = savedLiveVal === 'true';
   }
+
+  applyPrefsToNewRound({ mode: state.mode });
   document.documentElement.dataset.discipline = state.discipline;
   syncSettingsUI();
 }
 
 function applyTheme(theme, persist = true) {
   document.documentElement.dataset.theme = theme;
-  if (persist) localStorage.setItem('calc-cifras-theme', theme);
+  if (persist) safeStorage.setItem('calc-cifras-theme', theme);
   for (const btn of dom.themeBtns) {
     const active = btn.dataset.themeChoice === theme;
     btn.classList.toggle('is-active', active);
@@ -825,20 +854,20 @@ function applyTheme(theme, persist = true) {
 }
 
 function syncSettingsUI() {
-  dom.settingInfiniteTime.checked = state.infiniteTime;
+  dom.settingInfiniteTime.checked = state.prefs.infiniteTime;
   if (dom.settingUiSounds) {
     dom.settingUiSounds.checked = state.uiSoundsEnabled;
   }
-  dom.settingAskVowels.checked = state.askVowelsEachRound;
-  dom.settingLiveValidate.checked = state.liveValidateWords;
-  dom.settingAccents.checked = state.requireAccents;
+  dom.settingAskVowels.checked = state.prefs.askVowelsEachRound;
+  dom.settingLiveValidate.checked = state.prefs.liveValidateWords;
+  dom.settingAccents.checked = state.prefs.requireAccents;
   for (const pill of dom.largePills) {
-    const active = pill.dataset.large === state.largeCount;
+    const active = pill.dataset.large === state.prefs.largeCount;
     pill.classList.toggle('is-active', active);
     pill.setAttribute('aria-pressed', String(active));
   }
   for (const pill of dom.vowelPills) {
-    const active = pill.dataset.vowels === state.vowelCount;
+    const active = pill.dataset.vowels === state.prefs.vowelCount;
     pill.classList.toggle('is-active', active);
     pill.setAttribute('aria-pressed', String(active));
   }
@@ -1398,6 +1427,7 @@ function startReadyCountdown(forcedVowelChoice = null) {
   cancelCountdown();
   stopTimer();
   scrollToTopSmooth();
+  applyPrefsToNewRound({ mode: state.mode });
 
   if (
     state.discipline === 'letters' &&
@@ -1615,6 +1645,7 @@ function prepareWelcomeLettersBoard() {
 }
 
 function startSoloLettersRound(vowelOverride = null) {
+  applyPrefsToNewRound({ mode: 'solo' });
   ensureAudio();
   cancelCountdown({ stopAudio: false });
   ensureLettersDictionary();
@@ -3167,6 +3198,7 @@ function syncLettersUI() {
 }
 
 function startSoloRound() {
+  applyPrefsToNewRound({ mode: 'solo' });
   ensureAudio();
   cancelCountdown({ stopAudio: false });
   const numbers = drawSixTiles();
@@ -4297,6 +4329,11 @@ function captureSession(discipline, mode) {
     accentArmed: false,
     timeLeft: state.timeLeft,
     remainingMs: state.remainingMs,
+    timerEnabled: state.timerEnabled,
+    liveValidateWords: state.liveValidateWords,
+    requireAccents: state.requireAccents,
+    largeCount: state.largeCount,
+    vowelCount: state.vowelCount,
     capturedAtWallMs:
       mode === 'live' && savedPhase === 'playing' ? Date.now() : null,
     hasActiveLiveRound: state.hasActiveLiveRound,
@@ -4338,6 +4375,17 @@ function restoreSession(snap) {
   state.lettersResultGuardUntil = 0;
   state.accentArmed = false;
   state.roundToken++;
+  const fallbackRules = resolveEffectiveRoundRules(state.prefs, state.mode);
+  state.timerEnabled =
+    typeof snap.timerEnabled === 'boolean' ? snap.timerEnabled : fallbackRules.timerEnabled;
+  state.liveValidateWords =
+    typeof snap.liveValidateWords === 'boolean'
+      ? snap.liveValidateWords
+      : fallbackRules.liveValidateWords;
+  state.requireAccents =
+    typeof snap.requireAccents === 'boolean' ? snap.requireAccents : fallbackRules.requireAccents;
+  state.largeCount = snap.largeCount ?? fallbackRules.largeCount;
+  state.vowelCount = snap.vowelCount ?? fallbackRules.vowelCount;
   state.timeLeft = snap.timeLeft;
   state.remainingMs =
     typeof snap.remainingMs === 'number' ? snap.remainingMs : snap.timeLeft * 1000;
@@ -4443,7 +4491,7 @@ function switchContext(nextDiscipline, nextMode, { autoStartIfFresh = false } = 
 
   state.discipline = nextDiscipline;
   state.mode = nextMode;
-  syncEffectiveTimer();
+  applyPrefsToNewRound({ mode: nextMode });
   document.documentElement.dataset.discipline = nextDiscipline;
   syncModeToggleUI();
 
@@ -4602,6 +4650,7 @@ function renderLettersLivePreview() {
 function launchLiveLettersFromClean(clean) {
   dom.lettersLiveInput.classList.remove('is-invalid');
   dom.lettersLiveError.textContent = '';
+  applyPrefsToNewRound({ mode: 'live' });
   state.hasActiveLiveLetters = true;
   ensureAudio();
   ensureLettersDictionary();
@@ -4785,6 +4834,7 @@ function handleLiveStart() {
   }
 
   clearLiveKeyBuffer();
+  applyPrefsToNewRound({ mode: 'live' });
   state.hasActiveLiveRound = true;
   ensureAudio();
   dom.liveWrapper.classList.remove('is-open');
@@ -5732,7 +5782,7 @@ function bindEvents() {
   if (dom.settingUiSounds) {
     dom.settingUiSounds.addEventListener('change', () => {
       state.uiSoundsEnabled = dom.settingUiSounds.checked;
-      localStorage.setItem('calc-cifras-ui-sounds', String(state.uiSoundsEnabled));
+      safeStorage.setItem('calc-cifras-ui-sounds', String(state.uiSoundsEnabled));
       if (state.uiSoundsEnabled && state.soundEnabled) {
         playUiTap('tile');
       }
@@ -5740,68 +5790,75 @@ function bindEvents() {
   }
 
   dom.settingInfiniteTime.addEventListener('change', () => {
-    state.infiniteTime = dom.settingInfiniteTime.checked;
-    localStorage.setItem('calc-cifras-infinite-time', String(state.infiniteTime));
-    if (state.phase === 'paused') {
-      showToast('Se aplicará en la siguiente ronda');
-      return;
+    state.prefs.infiniteTime = dom.settingInfiniteTime.checked;
+    safeStorage.setItem('calc-cifras-infinite-time', String(state.prefs.infiniteTime));
+    syncSettingsUI();
+    if (state.mode === 'live') {
+      showToast('Se aplicará en la próxima ronda de práctica');
+    } else if (isRoundInFlight() || state.phase === 'vowel-pick') {
+      showToast('Se aplicará en la próxima ronda');
     }
-    syncEffectiveTimer();
-    if (state.phase === 'playing') {
-      if (state.timerEnabled) resetTimer(true);
-      else stopTimer();
-    } else {
-      updateTimerVisual();
-    }
-    syncPhaseUI();
   });
 
   dom.settingAskVowels.addEventListener('change', () => {
-    state.askVowelsEachRound = dom.settingAskVowels.checked;
-    localStorage.setItem('calc-cifras-ask-vowels', String(state.askVowelsEachRound));
+    state.prefs.askVowelsEachRound = dom.settingAskVowels.checked;
+    safeStorage.setItem('calc-cifras-ask-vowels', String(state.prefs.askVowelsEachRound));
+    syncSettingsUI();
+    if (state.discipline === 'letters' && (isRoundInFlight() || state.phase === 'vowel-pick')) {
+      showToast(
+        state.mode === 'live'
+          ? 'Se aplicará en la próxima ronda de práctica'
+          : 'Se aplicará en la próxima ronda'
+      );
+    }
   });
 
   for (const pill of dom.largePills) {
     pill.addEventListener('click', () => {
-      state.largeCount = pill.dataset.large;
-      localStorage.setItem('calc-cifras-large', state.largeCount);
+      state.prefs.largeCount = pill.dataset.large;
+      safeStorage.setItem('calc-cifras-large', state.prefs.largeCount);
       syncSettingsUI();
-      if (state.phase === 'paused') {
-        showToast('Se aplicará en la siguiente ronda');
-        return;
-      }
-      if (state.mode === 'solo' && state.phase === 'playing') {
-        startSoloRound();
+      if (isRoundInFlight()) {
+        showToast(
+          state.mode === 'live' || state.discipline !== 'numbers'
+            ? 'Se aplicará en la próxima ronda de práctica'
+            : 'Se aplicará en la próxima ronda'
+        );
       }
     });
   }
 
   for (const pill of dom.vowelPills) {
     pill.addEventListener('click', () => {
-      state.vowelCount = pill.dataset.vowels;
-      localStorage.setItem('calc-cifras-vowels', state.vowelCount);
+      state.prefs.vowelCount = pill.dataset.vowels;
+      safeStorage.setItem('calc-cifras-vowels', state.prefs.vowelCount);
       syncSettingsUI();
-      if (state.phase === 'paused') {
-        showToast('Se aplicará en la siguiente ronda');
-        return;
-      }
-      if (state.discipline === 'letters' && state.mode === 'solo' && state.phase === 'playing') {
-        startSoloLettersRound();
+      if (isRoundInFlight() || state.phase === 'vowel-pick') {
+        showToast(
+          state.mode === 'live' || state.discipline !== 'letters'
+            ? 'Se aplicará en la próxima ronda de práctica'
+            : 'Se aplicará en la próxima ronda'
+        );
       }
     });
   }
 
   dom.settingLiveValidate.addEventListener('change', () => {
-    state.liveValidateWords = dom.settingLiveValidate.checked;
-    localStorage.setItem('calc-cifras-live-validate', String(state.liveValidateWords));
-    if (state.discipline === 'letters') {
-      syncLettersUI();
+    state.prefs.liveValidateWords = dom.settingLiveValidate.checked;
+    safeStorage.setItem('calc-cifras-live-validate', String(state.prefs.liveValidateWords));
+    syncSettingsUI();
+    if (state.discipline === 'letters' && isRoundInFlight()) {
+      showToast('Se aplicará en la próxima ronda');
     }
   });
 
   dom.settingAccents.addEventListener('change', () => {
-    state.requireAccents = dom.settingAccents.checked;
-    localStorage.setItem('calc-cifras-accents', String(state.requireAccents));
+    state.prefs.requireAccents = dom.settingAccents.checked;
+    safeStorage.setItem('calc-cifras-accents', String(state.prefs.requireAccents));
+    syncSettingsUI();
+    if (state.discipline === 'letters' && isRoundInFlight()) {
+      showToast('Se aplicará en la próxima ronda');
+    }
   });
 
   // Letters board & live input events

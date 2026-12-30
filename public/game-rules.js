@@ -284,6 +284,71 @@ export function getNumbersSolverInvitation({
 }
 
 /**
+ * Envoltorio seguro sobre localStorage con respaldo en memoria (A6).
+ * Protege tanto la obtención de la referencia (p. ej. getter que lanza SecurityError)
+ * como getItem/setItem fallidos, conservando las elecciones durante la sesión.
+ */
+export function createSafeStorage(getStorage = () => globalThis?.localStorage) {
+  const memory = new Map();
+  const resolveStorage = () => {
+    try {
+      return typeof getStorage === 'function' ? getStorage() : null;
+    } catch {
+      return null;
+    }
+  };
+  return {
+    getItem(key) {
+      const k = String(key);
+      const st = resolveStorage();
+      if (st && typeof st.getItem === 'function') {
+        try {
+          const val = st.getItem(k);
+          if (val !== null && val !== undefined) return val;
+        } catch {
+          // Fallback a memoria
+        }
+      }
+      return memory.has(k) ? memory.get(k) : null;
+    },
+    setItem(key, value) {
+      const k = String(key);
+      const v = String(value);
+      memory.set(k, v);
+      const st = resolveStorage();
+      if (st && typeof st.setItem === 'function') {
+        try {
+          st.setItem(k, v);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+      return false;
+    },
+  };
+}
+
+/**
+ * Resuelve las reglas efectivas para una ronda nueva a partir de las preferencias
+ * guardadas y el modo ('solo' | 'live'). En Directo el reloj de TV siempre está activo.
+ */
+export function resolveEffectiveRoundRules(prefs = {}, mode = 'solo') {
+  const infiniteTime = Boolean(prefs.infiniteTime);
+  return {
+    timerEnabled: !(infiniteTime && mode === 'solo'),
+    infiniteTime,
+    largeCount: prefs.largeCount ?? 'auto',
+    vowelCount: prefs.vowelCount ?? 'auto',
+    askVowelsEachRound:
+      typeof prefs.askVowelsEachRound === 'boolean' ? prefs.askVowelsEachRound : true,
+    requireAccents:
+      typeof prefs.requireAccents === 'boolean' ? prefs.requireAccents : true,
+    liveValidateWords: Boolean(prefs.liveValidateWords),
+  };
+}
+
+/**
  * Función pura única para calcular la mejor aproximación del jugador en Cifras.
  * - Solo considera resultados derivados presentes (incluidos intermedios ya usados).
  * - Nunca elige fichas originales ni operaciones deshechas.
