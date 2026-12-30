@@ -290,6 +290,7 @@ export function getNumbersSolverInvitation({
  */
 export function createSafeStorage(getStorage = () => globalThis?.localStorage) {
   const memory = new Map();
+  const unsaved = new Set();
   const resolveStorage = () => {
     try {
       return typeof getStorage === 'function' ? getStorage() : null;
@@ -300,6 +301,7 @@ export function createSafeStorage(getStorage = () => globalThis?.localStorage) {
   return {
     getItem(key) {
       const k = String(key);
+      if (unsaved.has(k)) return memory.get(k);
       const st = resolveStorage();
       if (st && typeof st.getItem === 'function') {
         try {
@@ -315,10 +317,12 @@ export function createSafeStorage(getStorage = () => globalThis?.localStorage) {
       const k = String(key);
       const v = String(value);
       memory.set(k, v);
+      unsaved.add(k);
       const st = resolveStorage();
       if (st && typeof st.setItem === 'function') {
         try {
           st.setItem(k, v);
+          unsaved.delete(k);
           return true;
         } catch {
           return false;
@@ -1619,6 +1623,9 @@ export function createGameAudioController({
         bindContextStateChange(ctx);
       }
 
+      // Una ronda nueva puede reutilizar un contexto ya activo antes de resolverse
+      // el resume() pendiente. También en ese caso invalida la solicitud anterior.
+      if (ctx.state === 'running') resumeSeq++;
       if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
         // Solo intentamos reanudar un contexto interrumpido desde un gesto válido o si ya estaba desbloqueado
         if (fromUserGesture || ctx.state === 'suspended') {

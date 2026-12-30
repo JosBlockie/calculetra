@@ -209,6 +209,7 @@ const state = {
   lettersDraftRev: 0,
   wordSubmitSeq: 0,
   pendingWordSubmissions: [],
+  unverifiedWords: new Set(), // Texto recuperable, independiente de las promesas de esta vista.
   lastVerdict: null,
   lettersResultGuardUntil: 0,
   wasLettersResultMode: false,
@@ -1451,7 +1452,10 @@ function startReadyCountdown(forcedVowelChoice = null) {
   cancelCountdown();
   stopTimer();
   scrollToTopSmooth();
-  applyPrefsToNewRound({ mode: state.mode });
+  // Elegir vocales completa la preparación de la misma tirada.
+  if (originPhase !== 'vowel-pick' || forcedVowelChoice === null) {
+    applyPrefsToNewRound();
+  }
 
   if (
     state.discipline === 'letters' &&
@@ -1669,7 +1673,6 @@ function prepareWelcomeLettersBoard() {
 }
 
 function startSoloLettersRound(vowelOverride = null) {
-  applyPrefsToNewRound({ mode: 'solo' });
   ensureAudio();
   cancelCountdown({ stopAudio: false });
   ensureLettersDictionary();
@@ -1752,6 +1755,7 @@ function loadLettersBoard(letters, { phase = 'playing', startTimer = true } = {}
   cancelLetterGesture({ suppressClick: false });
   state.lettersDraftRev++;
   state.pendingWordSubmissions = [];
+  state.unverifiedWords.clear();
   state.rejectedWord = null;
   state.lettersRevealed = false;
   state.lettersChecking = false;
@@ -2516,6 +2520,9 @@ function getLettersResultModeNow() {
 
 function resetLettersRound() {
   if (state.phase !== 'playing' || state.discipline !== 'letters') return;
+  if (state.lettersCloseReason === 'dead-rack') return;
+  state.pendingWordSubmissions = [];
+  state.unverifiedWords.clear();
   ensureAudio();
   cancelLetterGesture({ suppressClick: false });
   state.roundToken++;
@@ -2702,8 +2709,42 @@ function celebrateIfMaxLetters(canonical, { isFinalResult = false, playAudio = t
   return false;
 }
 
+// Solo admite palabras enviadas antes del cierre. Nunca valida el borrador posterior
+// ni repite sonidos o celebraciones al restaurar la sesión o reintentar la descarga.
+function recoverSubmittedWords(words) {
+  if (!state.liveValidateWords || !isDictionaryLoaded()) return;
+  let changed = false;
+  for (const raw of words) {
+    if (!state.unverifiedWords.delete(raw)) continue;
+    const check = validateWord(raw, { requireAccents: state.requireAccents });
+    if (!check.valid || state.foundWords.some((w) => w.word === check.canonical)) continue;
+    state.foundWords.unshift({ word: check.canonical, length: check.canonical.length });
+    changed = true;
+  }
+  if (changed) {
+    renderFoundWords();
+    syncLettersUI();
+  }
+}
+
+async function resumeSubmittedWords() {
+  const token = state.roundToken;
+  const words = [...state.unverifiedWords];
+  if (!words.length || !state.liveValidateWords) return;
+  if (!isDictionaryLoaded()) {
+    try {
+      await loadDictionary(`/words-es.txt?v=${APP_VERSION}`);
+    } catch {
+      return; // Conserva los envíos hasta el reintento o el cierre.
+    }
+  }
+  if (token !== state.roundToken || state.discipline !== 'letters' || isLettersRoundClosedNow()) return;
+  recoverSubmittedWords(words);
+}
+
 async function announceLettersMaxOnTimeUp({ playAudio = true, playFailAudio = null, reason = 'timeout' } = {}) {
-  const allowAudio = playFailAudio !== null ? Boolean(playFailAudio) : Boolean(playAudio);
+  const requestedAudio = playFailAudio !== null ? Boolean(playFailAudio) : Boolean(playAudio);
+  const audioGeneration = gameAudio.getGeneration();
   if (state.discipline !== 'letters') return;
   const token = state.roundToken;
   if (!isDictionaryLoaded()) {
@@ -2730,10 +2771,13 @@ async function announceLettersMaxOnTimeUp({ playAudio = true, playFailAudio = nu
     }
   }
   if (token !== state.roundToken || state.discipline !== 'letters') return;
+  const allowAudio = requestedAudio && audioGeneration === gameAudio.getGeneration() &&
+    isPageCurrentlyVisible();
   state.lettersChecking = false;
   state.lettersRevealed = true;
 
   clearWordFeedback();
+  recoverSubmittedWords(state.unverifiedWords);
 
   if (state.foundWords.length > 0) {
     const best = state.foundWords.reduce(
@@ -2774,12 +2818,16 @@ async function announceLettersMaxOnTimeUp({ playAudio = true, playFailAudio = nu
 }
 
 async function evaluateDeferredWord(wordToCheck, { playAudio = true, playFailAudio = null } = {}) {
-  const allowAudio = playFailAudio !== null ? Boolean(playFailAudio) : Boolean(playAudio);
+  const requestedAudio = playFailAudio !== null ? Boolean(playFailAudio) : Boolean(playAudio);
+  const audioGeneration = gameAudio.getGeneration();
   const rawWord = (wordToCheck || '').trim();
   if (rawWord.length < 5) return;
   const token = state.roundToken;
 
   if (!isDictionaryLoaded()) {
+    // Conserva también el borrador elegido al finalizar desde Pausa.
+    state.lockedWord = rawWord;
+    if (!state.timerEnabled) state.lettersCloseReason = 'manual';
     state.lettersChecking = true;
     syncPhaseUI();
     try {
@@ -2809,6 +2857,8 @@ async function evaluateDeferredWord(wordToCheck, { playAudio = true, playFailAud
 
   if (token !== state.roundToken || state.discipline !== 'letters') return;
 
+  const allowAudio = requestedAudio && audioGeneration === gameAudio.getGeneration() &&
+    isPageCurrentlyVisible();
   state.lettersChecking = false;
   state.lettersRevealed = true;
   stopTimer();
@@ -2894,10 +2944,12 @@ async function evaluateClosedLettersRound({ reason, playAudio = true, fromPause 
   if (state.discipline !== 'letters') return;
   const token = state.roundToken;
   if (state.pendingWordSubmissions.length > 0) {
+    const generation = gameAudio.getGeneration();
     state.lettersChecking = true;
     syncPhaseUI();
     await Promise.allSettled(state.pendingWordSubmissions.slice());
     if (token !== state.roundToken || state.discipline !== 'letters') return;
+    if (generation !== gameAudio.getGeneration()) playAudio = false;
     state.lettersChecking = false;
   }
   if (!state.liveValidateWords && !state.lettersRevealed) {
@@ -3043,6 +3095,8 @@ async function submitCurrentWord({ fromKeyboardEnter = false } = {}) {
   const token = state.roundToken;
   const draftRevAtSubmit = state.lettersDraftRev;
   const reqId = ++state.wordSubmitSeq;
+  const audioGeneration = gameAudio.getGeneration();
+  state.unverifiedWords.add(currentRaw);
 
   const pendingTask = (async () => {
     if (!isDictionaryLoaded()) {
@@ -3061,6 +3115,7 @@ async function submitCurrentWord({ fromKeyboardEnter = false } = {}) {
     // Descartar si ya cambió de ronda o disciplina (nunca escribir en otra ronda)
     if (token !== state.roundToken || state.discipline !== 'letters') return;
 
+    state.unverifiedWords.delete(currentRaw);
     const roundClosedDuringWait = Boolean(state.lettersCloseReason || state.lettersRevealed);
     const check = validateWord(currentRaw, { requireAccents: state.requireAccents });
 
@@ -3091,8 +3146,9 @@ async function submitCurrentWord({ fromKeyboardEnter = false } = {}) {
     renderFoundWords();
 
     if (!roundClosedDuringWait && state.phase === 'playing') {
-      const isMax = celebrateIfMaxLetters(canonical);
-      if (!isMax && canonical.length > prevBest) {
+      const fresh = audioGeneration === gameAudio.getGeneration() && isPageCurrentlyVisible();
+      const isMax = celebrateIfMaxLetters(canonical, { playAudio: fresh });
+      if (fresh && !isMax && canonical.length > prevBest) {
         playExactChime();
       }
       showWordFeedback(`✓ Válida: ${canonical.toUpperCase()} · ${canonical.length} letras`, 'valid');
@@ -3119,11 +3175,12 @@ async function submitCurrentWord({ fromKeyboardEnter = false } = {}) {
       state.accentArmed = false;
       state.lettersDraftRev++;
       renderWordSlots();
-      syncLettersUI();
       if (document.activeElement === dom.btnLetterSubmit) {
         dom.btnLetterSubmit.blur();
       }
     }
+    // El distintivo de la mejor palabra también debe actualizarse si ya se está editando otra.
+    syncLettersUI();
   })();
 
   state.pendingWordSubmissions.push(pendingTask);
@@ -3266,7 +3323,8 @@ function syncLettersUI() {
       Boolean(state.rejectedWord) ||
       Boolean(state.lettersCloseReason) ||
       (state.timerEnabled && state.timeLeft < getRoundSeconds());
-    dom.btnRoundReset.disabled = state.phase === 'dealing' || !hasLetterActivity;
+    dom.btnRoundReset.disabled =
+      state.phase === 'dealing' || state.lettersCloseReason === 'dead-rack' || !hasLetterActivity;
   }
 
   updateBestStatus();
@@ -3274,7 +3332,6 @@ function syncLettersUI() {
 }
 
 function startSoloRound() {
-  applyPrefsToNewRound({ mode: 'solo' });
   ensureAudio();
   cancelCountdown({ stopAudio: false });
   const numbers = drawSixTiles();
@@ -3535,7 +3592,8 @@ function syncPhaseUI() {
   dom.bottomActions.hidden = !isFinished;
   dom.bottomActions.toggleAttribute('inert', !isFinished);
   dom.btnPrimaryRound.disabled = isDealing || !isFinished;
-  dom.btnRoundReset.disabled = isDealing || !isFinished;
+  dom.btnRoundReset.disabled =
+    isDealing || !isFinished || (isLetters && state.lettersCloseReason === 'dead-rack');
 
   // Bottom right button label & primary CTA emphasis when a Solo round finishes
   const roundOverSolo = state.mode === 'solo' && isFinished;
@@ -3559,7 +3617,7 @@ function syncPhaseUI() {
 
 function handleCircleClick() {
   if (state.phase === 'welcome') {
-    startSoloRound();
+    startReadyCountdown();
     return;
   }
 
@@ -3570,6 +3628,7 @@ function handleCircleClick() {
   if (
     state.phase === 'dealing' ||
     state.phase === 'vowel-pick' ||
+    (state.discipline === 'letters' && state.lettersChecking) ||
     isRoundDefinitivelyFinishedNow()
   ) {
     return;
@@ -4076,7 +4135,7 @@ function updateTimerVisual() {
   if (dom.btnPauseIconPause) dom.btnPauseIconPause.toggleAttribute('hidden', !state.timerEnabled);
   if (dom.btnPauseIconOptions) dom.btnPauseIconOptions.toggleAttribute('hidden', state.timerEnabled);
 
-  dom.btnNumbersPause.disabled = isFinished || isDealing;
+  dom.btnNumbersPause.disabled = isFinished || isDealing || (isLetters && state.lettersChecking);
   if (!state.timerEnabled) {
     dom.btnNumbersPause.setAttribute('aria-label', 'Opciones de ronda');
     dom.btnNumbersPause.title = 'Opciones de ronda (Espacio)';
@@ -4147,34 +4206,24 @@ function celebrateOptimalApproximationOnTimeUp({ reason = 'timeout', playAudio =
   const { value: userBest, diff: userBestDiff } = userBestRes;
 
   if (!sol.exact && sol.exhaustive && userBestDiff === sol.diff) {
-    const targetSnapshot = state.target;
-    const roundTokenSnapshot = state.roundToken;
+    // El resultado y el acceso a la solución no dependen del retardo de la celebración.
+    showPresenterVerdict({
+      presenter: 'numbers',
+      variant: 'celebrate',
+      verdictNumber: userBest,
+      verdictMeta: `Objetivo ${state.target}`,
+      body: `¡Aproximación óptima! Te has quedado a ${userBestDiff}.`,
+      showSolveBtn: inv.show,
+      solveLabel: inv.label,
+      solveCompactLabel: inv.compactLabel,
+    });
     clearTimeout(optimalRevealTimeout);
+    if (!playAudio) return;
+    const token = state.roundToken;
     optimalRevealTimeout = setTimeout(() => {
-      if (
-        state.discipline !== 'numbers' ||
-        state.target !== targetSnapshot ||
-        state.roundToken !== roundTokenSnapshot ||
-        state.phase !== 'playing'
-      ) {
-        return;
-      }
-      showPresenterVerdict({
-        presenter: 'numbers',
-        variant: 'celebrate',
-        verdictNumber: userBest,
-        verdictMeta: `Objetivo ${state.target}`,
-        body: `¡Aproximación óptima! Te has quedado a ${userBestDiff}.`,
-        showSolveBtn: inv.show,
-        solveLabel: inv.label,
-        solveCompactLabel: inv.compactLabel,
-      });
-      if (playAudio && isPageCurrentlyVisible()) {
-        playFanfare();
-      }
-      if (playAudio) {
-        launchConfetti();
-      }
+      if (token !== state.roundToken || state.phase !== 'playing' || !isPageCurrentlyVisible()) return;
+      playFanfare();
+      launchConfetti();
     }, 450);
     return;
   }
@@ -4406,6 +4455,7 @@ function captureSession(discipline, mode) {
     wordSlots: state.wordSlots.map((s) => ({ ...s })),
     foundWords: state.foundWords.map((w) => ({ ...w })),
     lockedWord: state.lockedWord,
+    unverifiedWords: discipline === 'letters' ? [...state.unverifiedWords] : [],
     rejectedWord: state.rejectedWord ? { ...state.rejectedWord } : null,
     lettersRevealed: state.lettersRevealed,
     lettersCloseReason: state.lettersCloseReason,
@@ -4426,6 +4476,8 @@ function captureSession(discipline, mode) {
     requireAccents: state.requireAccents,
     largeCount: state.largeCount,
     vowelCount: state.vowelCount,
+    infiniteTime: state.infiniteTime,
+    askVowelsEachRound: state.askVowelsEachRound,
     capturedAtWallMs:
       mode === 'live' && savedPhase === 'playing' ? Date.now() : null,
     hasActiveLiveRound: state.hasActiveLiveRound,
@@ -4458,6 +4510,7 @@ function restoreSession(snap) {
   state.letterUndoDraft = null;
   state.foundWords = (snap.foundWords || []).map((w) => ({ ...w }));
   state.lockedWord = snap.lockedWord || '';
+  state.unverifiedWords = new Set(snap.unverifiedWords || []);
   state.rejectedWord = snap.rejectedWord ? { ...snap.rejectedWord } : null;
   state.lettersRevealed = Boolean(snap.lettersRevealed);
   state.lettersCloseReason = snap.lettersCloseReason || null;
@@ -4480,6 +4533,8 @@ function restoreSession(snap) {
     typeof snap.requireAccents === 'boolean' ? snap.requireAccents : fallbackRules.requireAccents;
   state.largeCount = snap.largeCount ?? fallbackRules.largeCount;
   state.vowelCount = snap.vowelCount ?? fallbackRules.vowelCount;
+  state.infiniteTime = snap.infiniteTime ?? fallbackRules.infiniteTime;
+  state.askVowelsEachRound = snap.askVowelsEachRound ?? fallbackRules.askVowelsEachRound;
   state.timeLeft = snap.timeLeft;
   state.remainingMs =
     typeof snap.remainingMs === 'number' ? snap.remainingMs : snap.timeLeft * 1000;
@@ -4511,12 +4566,12 @@ function restoreSession(snap) {
   updateTimerVisual();
 
   // A3: Reconstruir tarjeta de veredicto sin efectos secundarios (sin confeti, sonido ni recálculo)
-  if (snap.lastVerdict) {
+  if (snap.lastVerdict && !snap.lettersChecking) {
     const v = snap.lastVerdict;
     let onRetry = null;
     if (v.retryAction?.kind === 'deferred' && v.retryAction.word) {
       const retryWord = v.retryAction.word;
-      onRetry = () => evaluateDeferredWord(retryWord);
+      onRetry = () => evaluateDeferredWord(retryWord, { playAudio: false });
     } else if (v.retryAction?.kind === 'timeup') {
       const retryReason = v.retryAction.reason || 'timeout';
       onRetry = () => announceLettersMaxOnTimeUp({ playFailAudio: false, reason: retryReason });
@@ -4531,13 +4586,17 @@ function restoreSession(snap) {
     (state.lettersCloseReason || state.timeLeft === 0)
   ) {
     // Si salió mientras comprobaba el diccionario al cierre, reanudar en silencio
-    evaluateClosedLettersRound({
-      reason: state.lettersCloseReason || 'timeout',
-      playAudio: false,
-      fromPause: false,
-    });
+    if (!state.liveValidateWords && state.lockedWord) {
+      evaluateDeferredWord(state.lockedWord, { playAudio: false });
+    } else {
+      evaluateClosedLettersRound({ reason: state.lettersCloseReason || 'timeout', playAudio: false });
+    }
   } else {
     hidePresenterVerdict();
+  }
+
+  if (state.discipline === 'letters' && !isLettersRoundClosedNow()) {
+    resumeSubmittedWords();
   }
 
   // En Directo, una ronda activa ('playing' no cerrada) debe descontar el tiempo fuera y seguir corriendo
@@ -4574,9 +4633,7 @@ function goHome() {
   stopTimer();
   hideCapicuaPeek();
   if (dom.vowelPromptWrapper) dom.vowelPromptWrapper.classList.remove('is-open');
-  if (state.mode === 'solo' && state.phase === 'playing' && !isRoundDefinitivelyFinishedNow()) {
-    state.phase = 'paused';
-  }
+  // captureSession decide si corresponde pausar. Un cierre en comprobación sigue cerrado.
   if (state.phase !== 'vowel-pick') {
     sessions[sessionKey(state.discipline, state.mode)] = captureSession(state.discipline, state.mode);
   }
@@ -5688,7 +5745,8 @@ function handleAppVisibilityHide() {
     discipline: state.discipline,
     phase: state.phase,
     timerEnabled: state.timerEnabled,
-    isRoundFinished: isRoundDefinitivelyFinishedNow(),
+    // El reloj ya ha terminado aunque aún no esté listo el veredicto.
+    isRoundFinished: isRoundDefinitivelyFinishedNow() || (state.discipline === 'letters' && state.lettersChecking),
     roundToken: state.roundToken,
     clock: state.clock,
     monoNowMs: monoNow,
@@ -5749,7 +5807,8 @@ function handleAppVisibilityShow() {
     discipline: state.discipline,
     phase: state.phase,
     timerEnabled: state.timerEnabled,
-    isRoundFinished: isRoundDefinitivelyFinishedNow(),
+    // El reloj ya ha terminado aunque aún no esté listo el veredicto.
+    isRoundFinished: isRoundDefinitivelyFinishedNow() || (state.discipline === 'letters' && state.lettersChecking),
     roundToken: state.roundToken,
     clock: state.clock,
     monoNowMs: monoNow,
@@ -5867,13 +5926,11 @@ function bindEvents() {
   });
 
   dom.btnWelcomeNumbers.addEventListener('click', () => {
-    switchContext('numbers', 'solo');
-    startReadyCountdown();
+    switchContext('numbers', 'solo', { autoStartIfFresh: true });
   });
 
   dom.btnWelcomeLetters.addEventListener('click', () => {
-    switchContext('letters', 'solo');
-    startReadyCountdown();
+    switchContext('letters', 'solo', { autoStartIfFresh: true });
   });
 
   dom.btnWelcomeLive.addEventListener('click', () => {
