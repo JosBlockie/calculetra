@@ -3081,17 +3081,17 @@ select:focus-visible {
   border: 2.5px solid rgba(255, 252, 242, 0.36);
 }
 
-.presenter-avatar.is-aitor {
+.presenter-avatar.is-host {
   background: linear-gradient(155deg, #d7faeb 0%, #68cfa6 100%);
   border-color: rgba(104, 207, 166, 0.55);
 }
 
-.presenter-avatar.is-david {
+.presenter-avatar.is-numbers-guide {
   background: linear-gradient(155deg, #1b386e 0%, #0d1d3c 100%);
   border-color: rgba(132, 194, 255, 0.58);
 }
 
-.presenter-avatar.is-helena {
+.presenter-avatar.is-letters-guide {
   background: linear-gradient(155deg, #eee2ff 0%, #b58ef9 100%);
 }
 
@@ -3412,7 +3412,7 @@ select:focus-visible {
 }
 
 /* ==========================================================================
-   Standalone Welcome Home Screen (Aitor, David & Helena)
+   Standalone Welcome Home Screen
    ========================================================================== */
 
 .welcome-overlay {
@@ -3474,7 +3474,7 @@ select:focus-visible {
   color: var(--text-primary);
 }
 
-.aitor-hero {
+.host-hero {
   width: 100%;
   display: flex;
   align-items: center;
@@ -3486,14 +3486,14 @@ select:focus-visible {
   text-align: left;
 }
 
-.aitor-bubble {
+.host-bubble {
   margin: 0;
   font-size: 0.81rem;
   line-height: 1.52;
   color: var(--text-secondary);
 }
 
-.aitor-bubble strong {
+.host-bubble strong {
   color: var(--text-primary);
   font-weight: 700;
 }
@@ -3593,7 +3593,7 @@ select:focus-visible {
 }
 
 /* ==========================================================================
-   Aitor's Pre-Round Vowel Chooser & David's Tilted "¡Capicúa!" Peek
+   Pre-Round Vowel Chooser & Tilted "¡Capicúa!" Peek
    ========================================================================== */
 
 .vowel-prompt-card {
@@ -5335,13 +5335,13 @@ kbd {
     font-size: 0.76rem;
   }
 
-  .aitor-hero {
+  .host-hero {
     flex-direction: column;
     text-align: center;
     gap: 8px;
   }
 
-  .aitor-bubble {
+  .host-bubble {
     text-align: center;
   }
 
@@ -5360,7 +5360,7 @@ kbd {
   gap: 14px;
 }
 
-.aitor-bubble {
+.host-bubble {
   font-size: 1.02rem;
   font-weight: 600;
   color: var(--text-primary);

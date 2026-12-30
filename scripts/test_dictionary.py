@@ -144,7 +144,7 @@ def main():
 
     print("\n=== 4. Exclusiones estrictas (enclíticos, nombres propios, sin tilde) ===")
     must_exclude = [
-        "madrid", "barcelona", "aitor", "españa", "albacete",
+        "madrid", "barcelona", "carlos", "españa", "albacete",
         "dámelo", "métenoslo", "cómpralas", "díselo", "házmelo", "tráemelo",
         "camion", "pinguino", "arbol", "cancion",
     ]

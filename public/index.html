@@ -123,7 +123,7 @@
   </header>
 
   <main class="shell">
-    <!-- Escena A: Portada limpia con Aitor, David y Helena -->
+    <!-- Escena A: Portada con los tres avatares -->
     <section id="welcome-overlay" class="welcome-overlay" aria-label="Bienvenida">
       <div id="welcome-card" class="welcome-card">
         <div class="welcome-brand-row">
@@ -138,25 +138,25 @@
           <h1 class="welcome-title">Calculetra</h1>
         </div>
 
-        <div class="aitor-hero">
-          <span class="presenter-avatar is-aitor is-lg" aria-hidden="true">
+        <div class="host-hero">
+          <span class="presenter-avatar is-host is-lg" aria-hidden="true">
             <img src="/img/A.png?v=1.5.1" alt="" width="128" height="128">
           </span>
-          <p id="welcome-text" class="aitor-bubble">
+          <p id="welcome-text" class="host-bubble">
             Tu app de <strong>Cifras y Letras</strong> para entrenar o jugar con la tele.
           </p>
         </div>
 
         <div class="welcome-actions">
           <button type="button" id="btn-welcome-numbers" class="welcome-choice-btn is-numbers">
-            <span class="presenter-avatar is-david is-md" aria-hidden="true">
+            <span class="presenter-avatar is-numbers-guide is-md" aria-hidden="true">
               <img src="/img/D.png?v=1.5.1" alt="" width="96" height="96">
             </span>
             <span class="welcome-choice-title">Cifras</span>
             <span class="welcome-choice-sub">6 números · 45s</span>
           </button>
           <button type="button" id="btn-welcome-letters" class="welcome-choice-btn is-letters">
-            <span class="presenter-avatar is-helena is-md" aria-hidden="true">
+            <span class="presenter-avatar is-letters-guide is-md" aria-hidden="true">
               <img src="/img/H.png?v=1.5.1" alt="" width="96" height="96">
             </span>
             <span class="welcome-choice-title">Letras</span>
@@ -175,12 +175,12 @@
       </div>
     </section>
 
-    <!-- Selector de vocales de Aitor antes de cada ronda de Letras en Práctica -->
+    <!-- Selector de vocales antes de cada ronda de Letras en Práctica -->
     <section id="vowel-prompt-wrapper" class="collapsible vowel-prompt-collapsible" aria-label="Elegir número de vocales">
       <div class="collapsible-inner">
         <div class="card vowel-prompt-card">
           <div class="vowel-prompt-head">
-            <span class="presenter-avatar is-aitor is-lg" aria-hidden="true">
+            <span class="presenter-avatar is-host is-lg" aria-hidden="true">
               <img src="/img/A.png?v=1.5.1" alt="" width="128" height="128">
             </span>
             <div class="vowel-prompt-copy">
@@ -398,12 +398,12 @@
           <!-- Espacio de estado reservado eliminado en Letras v3.1 (la palabra registrada vive en la cabecera del tablero) -->
         </section>
 
-    <!-- Escena C: Tarjeta de resultado de David (Cifras) o Helena (Letras) al finalizar la ronda -->
+    <!-- Escena C: Tarjeta de resultado de Cifras o Letras al finalizar la ronda -->
     <section id="verdict-wrapper" class="collapsible verdict-collapsible" aria-label="Veredicto del experto" aria-live="polite">
       <div class="collapsible-inner">
         <div id="verdict-card" class="verdict-card" tabindex="-1">
           <div class="verdict-top">
-            <span id="verdict-avatar" class="presenter-avatar is-david is-md" aria-hidden="true">
+            <span id="verdict-avatar" class="presenter-avatar is-numbers-guide is-md" aria-hidden="true">
               <img id="verdict-avatar-img" src="/img/D.png?v=1.5.1" alt="" width="104" height="104">
             </span>
             <div class="verdict-bubble">
@@ -498,10 +498,10 @@
                 </button>
               </div>
 
-              <!-- David «¡Capicúa!» en escritorio a la izquierda del tablero (estable fuera de la lista de filas) -->
+              <!-- Aviso «¡Capicúa!» en escritorio a la izquierda del tablero (estable fuera de la lista de filas) -->
               <div id="capicua-peek" class="capicua-peek" aria-live="polite" hidden>
                 <div class="capicua-badge">¡Capicúa!</div>
-                <span class="presenter-avatar is-david is-md capicua-avatar" aria-hidden="true">
+                <span class="presenter-avatar is-numbers-guide is-md capicua-avatar" aria-hidden="true">
                   <img src="/img/D.png?v=1.5.1" alt="" width="74" height="74">
                 </span>
               </div>
@@ -749,7 +749,7 @@
         <div class="setting-row setting-row-divider">
           <div class="setting-info">
             <span class="setting-label">Ofrecer número de vocales</span>
-            <span class="setting-desc">Aitor te pregunta cuántas vocales quieres antes de cada ronda</span>
+            <span class="setting-desc">Elige cuántas vocales quieres antes de cada ronda de Letras</span>
           </div>
           <label class="toggle-chip">
             <input type="checkbox" id="setting-ask-vowels" checked>

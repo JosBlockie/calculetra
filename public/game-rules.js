@@ -130,7 +130,7 @@ export function undoLettersDraftState(letterTiles, undoDraft) {
 
 /**
  * Centraliza cuándo Letras está en modo resumen final (sustituye #letters-board
- * por veredicto de Helena + 10 letras de solo lectura + Solución · Reiniciar · Nueva/Editar).
+ * por veredicto de Letras con soluciones + 10 letras de solo lectura + Reiniciar · Nueva/Editar).
  * Distingue final real, validación pendiente, pausa, reparto y celebraciones en ronda abierta.
  */
 export function isLettersResultMode({
@@ -263,7 +263,7 @@ export function getLettersSolverInvitation({
 }
 
 /**
- * Invitación contextual del pie de tarjeta de David en Cifras.
+ * Invitación contextual del pie de la tarjeta de Cifras.
  */
 export function getNumbersSolverInvitation({
   target = 0,

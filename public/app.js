@@ -135,9 +135,9 @@ async function closeTopLayer(dialog) {
 const APP_VERSION = '1.5.47';
 const AVATAR_IMG_VERSION = '1.5.1';
 const AVATAR_URLS = {
-  aitor: `/img/A.png?v=${AVATAR_IMG_VERSION}`,
-  david: `/img/D.png?v=${AVATAR_IMG_VERSION}`,
-  helena: `/img/H.png?v=${AVATAR_IMG_VERSION}`,
+  host: `/img/A.png?v=${AVATAR_IMG_VERSION}`,
+  numbers: `/img/D.png?v=${AVATAR_IMG_VERSION}`,
+  letters: `/img/H.png?v=${AVATAR_IMG_VERSION}`,
 };
 
 function preloadPresenterAvatars() {
@@ -1055,16 +1055,16 @@ function showPresenterVerdict({
   onRetry = null,
 }) {
   if (!dom.verdictWrapper) return;
-  const isHelena = presenter === 'helena';
-  dom.verdictAvatar.className = `presenter-avatar is-md ${isHelena ? 'is-helena' : 'is-david'}`;
-  const targetAvatarUrl = isHelena ? AVATAR_URLS.helena : AVATAR_URLS.david;
+  const isLettersPresenter = presenter === 'letters';
+  dom.verdictAvatar.className = `presenter-avatar is-md ${isLettersPresenter ? 'is-letters-guide' : 'is-numbers-guide'}`;
+  const targetAvatarUrl = isLettersPresenter ? AVATAR_URLS.letters : AVATAR_URLS.numbers;
   if (dom.verdictAvatarImg.getAttribute('src') !== targetAvatarUrl) {
     dom.verdictAvatarImg.src = targetAvatarUrl;
   }
-  dom.verdictCard.className = `verdict-card is-${variant}${isHelena ? ' is-letters-verdict' : ' is-numbers-verdict'}`;
+  dom.verdictCard.className = `verdict-card is-${variant}${isLettersPresenter ? ' is-letters-verdict' : ' is-numbers-verdict'}`;
 
   dom.verdictTitle.innerHTML = '';
-  if (isHelena && verdictWord && wordStatus) {
+  if (isLettersPresenter && verdictWord && wordStatus) {
     const row = document.createElement('span');
     row.className = 'verdict-head-row';
     const isValid = wordStatus === 'valid';
@@ -1104,7 +1104,7 @@ function showPresenterVerdict({
 
     row.appendChild(main);
     dom.verdictTitle.appendChild(row);
-  } else if (!isHelena && verdictNumber !== null && verdictNumber !== undefined) {
+  } else if (!isLettersPresenter && verdictNumber !== null && verdictNumber !== undefined) {
     const row = document.createElement('span');
     row.className = 'verdict-head-row';
     if (wordStatus === 'valid') {
@@ -1196,7 +1196,7 @@ function showPresenterVerdict({
     dom.verdictActions.appendChild(btn);
   }
 
-  if (isHelena && wordStatus === 'valid' && raeWord) {
+  if (isLettersPresenter && wordStatus === 'valid' && raeWord) {
     if (dom.verdictActions.children.length > 0) {
       const sep = document.createElement('span');
       sep.className = 'verdict-footer-sep';
@@ -1658,7 +1658,7 @@ async function checkViableLettersRack() {
     state.lettersRevealed = true;
     clearWordFeedback();
     showPresenterVerdict({
-      presenter: 'helena',
+      presenter: 'letters',
       variant: 'warn',
       title: 'Sin palabras de 5 o más letras',
       body: 'No encontramos palabras de 5 o más letras en nuestro diccionario con estas 10 letras. Hemos parado el tiempo para que puedas hacer una tirada nueva.',
@@ -2623,7 +2623,7 @@ function celebrateIfMaxLetters(canonical, { isFinalResult = false } = {}) {
   const maxLen = summary.maxLength;
   if (maxLen > 0 && countWordLetters(canonical) >= maxLen) {
     showPresenterVerdict({
-      presenter: 'helena',
+      presenter: 'letters',
       variant: 'celebrate',
       verdictWord: canonical,
       wordStatus: 'valid',
@@ -2655,7 +2655,7 @@ async function announceLettersMaxOnTimeUp({ playFailAudio = false, reason = 'tim
       state.lettersChecking = false;
       state.lettersRevealed = true;
       showPresenterVerdict({
-        presenter: 'helena',
+        presenter: 'letters',
         variant: 'neutral',
         title: 'No he podido comprobarla.',
         body: 'Comprueba tu conexión y vuelve a intentarlo.',
@@ -2682,7 +2682,7 @@ async function announceLettersMaxOnTimeUp({ playFailAudio = false, reason = 'tim
     const reachedMax =
       summary.maxLength > 0 && countWordLetters(best.word) >= summary.maxLength;
     showPresenterVerdict({
-      presenter: 'helena',
+      presenter: 'letters',
       variant: reachedMax ? 'celebrate' : 'info',
       verdictWord: best.word,
       wordStatus: 'valid',
@@ -2698,7 +2698,7 @@ async function announceLettersMaxOnTimeUp({ playFailAudio = false, reason = 'tim
     }
     const summary = getLettersSolverSummaryForVerdict('');
     showPresenterVerdict({
-      presenter: 'helena',
+      presenter: 'letters',
       variant: 'neutral',
       title: 'Sin palabra registrada',
       body: reason === 'manual' ? 'Ronda finalizada.' : 'Se acabó el tiempo.',
@@ -2730,7 +2730,7 @@ async function evaluateDeferredWord(wordToCheck, { playFailAudio = false } = {})
       state.lettersRevealed = true;
       clearWordFeedback();
       showPresenterVerdict({
-        presenter: 'helena',
+        presenter: 'letters',
         variant: 'neutral',
         title: 'No he podido comprobarla.',
         body: `Conservamos «${rawWord.toUpperCase()}». Comprueba tu conexión y vuelve a intentarlo.`,
@@ -2772,7 +2772,7 @@ async function evaluateDeferredWord(wordToCheck, { playFailAudio = false } = {})
         accentHeadline = '¡Ay, faltaba la tilde!';
       }
       showPresenterVerdict({
-        presenter: 'helena',
+        presenter: 'letters',
         variant: 'warn',
         verdictWord: rawWord,
         wordStatus: 'accent',
@@ -2784,7 +2784,7 @@ async function evaluateDeferredWord(wordToCheck, { playFailAudio = false } = {})
       });
     } else {
       showPresenterVerdict({
-        presenter: 'helena',
+        presenter: 'letters',
         variant: 'warn',
         verdictWord: rawWord,
         wordStatus: 'invalid',
@@ -2811,7 +2811,7 @@ async function evaluateDeferredWord(wordToCheck, { playFailAudio = false } = {})
     }
     const summary = getLettersSolverSummaryForVerdict(canonical);
     showPresenterVerdict({
-      presenter: 'helena',
+      presenter: 'letters',
       variant: 'info',
       verdictWord: canonical,
       wordStatus: 'valid',
@@ -3682,7 +3682,7 @@ function executeOperation(aId, op, bId) {
       solverExhaustive: true,
     });
     showPresenterVerdict({
-      presenter: 'david',
+      presenter: 'numbers',
       variant: 'celebrate',
       verdictNumber: state.target,
       wordStatus: 'valid',
@@ -4018,7 +4018,7 @@ function celebrateOptimalApproximationOnTimeUp({ reason = 'timeout' } = {}) {
 
   if (!userBestRes) {
     showPresenterVerdict({
-      presenter: 'david',
+      presenter: 'numbers',
       variant: 'info',
       title: `Objetivo ${state.target}`,
       body:
@@ -4048,7 +4048,7 @@ function celebrateOptimalApproximationOnTimeUp({ reason = 'timeout' } = {}) {
         return;
       }
       showPresenterVerdict({
-        presenter: 'david',
+        presenter: 'numbers',
         variant: 'celebrate',
         verdictNumber: userBest,
         verdictMeta: `Objetivo ${state.target}`,
@@ -4066,7 +4066,7 @@ function celebrateOptimalApproximationOnTimeUp({ reason = 'timeout' } = {}) {
   }
 
   showPresenterVerdict({
-    presenter: 'david',
+    presenter: 'numbers',
     variant: 'info',
     verdictNumber: userBest,
     verdictMeta: `Objetivo ${state.target}`,
