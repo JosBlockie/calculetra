@@ -503,6 +503,92 @@ export function getDependentSettingsState({
   };
 }
 
+const PLAIN_VOWELS = new Set(['A', 'E', 'I', 'O', 'U']);
+const ACUTE_NON_U_MAP = { Á: 'A', É: 'E', Í: 'I', Ó: 'O' };
+
+/**
+ * Deriva los cinco estados exactos del botón contextual de acentuación en Letras
+ * a partir de la última letra del borrador y de si la selección de vocal está activa.
+ */
+export function getLettersAccentButtonState({ lastChar = '', accentArmed = false } = {}) {
+  if (accentArmed) {
+    return {
+      mode: 'cancel',
+      glyph: '×',
+      glyphType: 'cancel',
+      label: 'Cancelar',
+      ariaLabel: 'Cancelar selección de vocal',
+      title: 'Cancelar selección de vocal (Esc)',
+    };
+  }
+
+  const ch = String(lastChar ?? '').normalize('NFC').toUpperCase();
+
+  if (PLAIN_VOWELS.has(ch)) {
+    return {
+      mode: 'acute',
+      glyph: '´',
+      glyphType: 'acute',
+      label: 'Tilde',
+      ariaLabel: `Tilde, acentuar ${ch}`,
+      title: `Tilde, acentuar ${ch} (´)`,
+    };
+  }
+
+  if (ACUTE_NON_U_MAP[ch]) {
+    const plain = ACUTE_NON_U_MAP[ch];
+    return {
+      mode: 'remove-acute',
+      glyph: '',
+      glyphType: 'none',
+      label: 'Quitar tilde',
+      ariaLabel: `Quitar tilde, dejar ${plain}`,
+      title: `Quitar tilde, dejar ${plain} (´)`,
+    };
+  }
+
+  if (ch === 'Ú') {
+    return {
+      mode: 'diaeresis',
+      glyph: '¨',
+      glyphType: 'diaeresis',
+      label: 'Diéresis',
+      ariaLabel: 'Diéresis, cambiar Ú por Ü',
+      title: 'Diéresis, cambiar Ú por Ü (´)',
+    };
+  }
+
+  if (ch === 'Ü') {
+    return {
+      mode: 'remove-diaeresis',
+      glyph: '',
+      glyphType: 'none',
+      label: 'Quitar diéresis',
+      ariaLabel: 'Quitar diéresis, dejar U',
+      title: 'Quitar diéresis, dejar U (´)',
+    };
+  }
+
+  return {
+    mode: 'select',
+    glyph: '´',
+    glyphType: 'acute',
+    label: 'Tilde',
+    ariaLabel: 'Tilde, elegir una vocal',
+    title: 'Tilde, elegir una vocal (´)',
+  };
+}
+
+/**
+ * Durante la selección de vocal (accentArmed), cualquier consonante debe quedar
+ * protegida frente a borrado, inserción o arrastre accidental.
+ */
+export function shouldBlockConsonantDuringAccentSelect({ accentArmed = false, char = '' } = {}) {
+  if (!accentArmed) return false;
+  const ch = String(char ?? '').normalize('NFC');
+  return !/^[AEIOUÁÉÍÓÚÜ]$/i.test(ch);
+}
+
 /**
  * Caché por tirada para el solucionador de Cifras (Bloque 3):
  * reutiliza el resultado exacto/aproximado entre el cierre de ronda y la apertura

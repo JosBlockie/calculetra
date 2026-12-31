@@ -2139,80 +2139,115 @@ select:focus-visible {
   text-overflow: ellipsis;
 }
 
-.letters-clear-btn {
-  width: 126px;
+/* Botón contextual de acentuación en la cabecera de Letras (5 estados) */
+.accent-btn {
+  min-width: 146px;
   min-height: 44px;
-  padding: 0 10px;
+  height: 44px;
+  padding: 0 12px;
   border-radius: 12px;
-  border: 1px solid rgba(239, 129, 122, 0.34);
-  background: rgba(255, 114, 101, 0.07);
+  border: 1px solid var(--border);
+  background: transparent;
   color: var(--text-primary);
   font-family: var(--font-mono);
-  font-size: 0.78rem;
+  font-size: 0.82rem;
   font-weight: 600;
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   cursor: pointer;
   flex-shrink: 0;
   transition:
-    background-color var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out),
-    opacity var(--dur-fast) var(--ease-out);
+    color 120ms ease,
+    border-color 120ms ease,
+    background-color 120ms ease,
+    opacity 120ms ease;
 }
 
+.accent-btn:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--surface-subtle) 65%, transparent);
+}
+
+.accent-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.accent-btn:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.accent-btn.is-armed {
+  border-color: color-mix(in srgb, var(--accent) 68%, transparent);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  color: var(--text-primary);
+}
+
+.accent-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  line-height: 1;
+}
+
+.accent-glyph[hidden] {
+  display: none !important;
+}
+
+.accent-glyph-svg[hidden] {
+  display: none !important;
+}
+
+.accent-glyph.is-acute,
+.accent-glyph.is-diaeresis {
+  color: var(--verdict-action-color);
+}
+
+.accent-glyph.is-cancel {
+  color: var(--text-secondary);
+}
+
+/* Destaque de vocales y atenuación de consonantes durante la selección de vocal */
+.letters-board-v2.is-accent-selecting .word-char-btn.is-vowel,
+.letters-board-v2.is-accent-selecting .letter-tile.is-vowel:not(.is-used) {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.letters-board-v2.is-accent-selecting .word-char-btn.is-consonant,
+.letters-board-v2.is-accent-selecting .letter-tile.is-consonant:not(.is-used) {
+  opacity: 0.42;
+  cursor: default;
+}
+
+/* Botón Borrar todo / Deshacer en la fila de corrección (hermano de Borrar) */
 .letters-clear-icon {
-  width: 17px;
-  height: 17px;
+  width: 19px;
+  height: 19px;
   flex-shrink: 0;
   color: #ff9794;
-}
-
-[data-theme="light"] .letters-clear-btn {
-  border-color: rgba(198, 58, 53, 0.34);
-  background: rgba(198, 58, 53, 0.07);
 }
 
 [data-theme="light"] .letters-clear-icon {
   color: #c63a35;
 }
 
-.letters-clear-btn:hover:not(:disabled) {
-  background: rgba(255, 114, 101, 0.14);
-  border-color: rgba(239, 129, 122, 0.56);
-}
-
-[data-theme="light"] .letters-clear-btn:hover:not(:disabled) {
-  background: rgba(198, 58, 53, 0.13);
-  border-color: rgba(198, 58, 53, 0.52);
-}
-
-.letters-clear-btn:disabled {
-  opacity: 0.42;
-  border-color: var(--border);
-  background: transparent;
-  cursor: default;
-}
-
 .letters-clear-btn:disabled .letters-clear-icon {
-  color: var(--text-muted);
-}
-
-.letters-clear-btn.is-undo {
-  border-color: var(--border-strong);
-  background: var(--surface-subtle);
-  color: var(--text-primary);
+  color: currentColor;
 }
 
 .letters-clear-btn.is-undo .letters-clear-icon {
-  color: var(--text-primary);
+  color: var(--verdict-action-color);
 }
 
-.letters-clear-btn.is-undo:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--surface-subtle) 75%, var(--border));
-  border-color: var(--border-strong);
+@media (prefers-reduced-motion: reduce) {
+  .accent-btn {
+    transition: none;
+  }
 }
 
 .word-bar {
@@ -2579,25 +2614,6 @@ select:focus-visible {
   font-size: 0.92rem;
 }
 
-.accent-btn.is-armed {
-  background: color-mix(in srgb, var(--accent) 26%, var(--surface-solid));
-  border-color: var(--accent);
-  color: var(--text-primary);
-  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.22);
-}
-
-[data-theme="dark"] .accent-btn.is-armed {
-  background: #54416f;
-  border-color: #c498ff;
-  color: var(--floral);
-}
-
-.accent-glyph {
-  font-size: 1.25rem;
-  line-height: 1;
-  font-weight: 700;
-}
-
 .letters-backspace-btn svg {
   color: #ff9794;
 }
@@ -2639,11 +2655,10 @@ select:focus-visible {
     padding: 10px;
     gap: 8px;
   }
-  .letters-clear-btn {
-    width: 112px;
-    padding: 0 8px;
-    font-size: 0.74rem;
-    gap: 5px;
+  .accent-btn {
+    min-width: 124px;
+    padding: 0 10px;
+    font-size: 0.76rem;
   }
   .letters-saved-badge {
     padding: 5px 8px;
@@ -2685,17 +2700,14 @@ select:focus-visible {
 
 @media (max-width: 355px) {
   .letters-draft-head {
-    gap: 4px;
+    gap: 6px;
+    flex-wrap: wrap;
+    height: auto;
   }
-  .letters-clear-btn {
-    width: 98px;
-    padding: 0 5px;
-    font-size: 0.69rem;
-    gap: 4px;
-  }
-  .letters-clear-icon {
-    width: 15px;
-    height: 15px;
+  .accent-btn {
+    min-width: 0;
+    padding: 0 9px;
+    font-size: 0.73rem;
   }
   .letters-saved-badge {
     padding: 4px 6px;

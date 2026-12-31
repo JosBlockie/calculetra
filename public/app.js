@@ -28,6 +28,7 @@ import {
   formatRoundMenuHeader,
   getBestDerivedNumbersResult,
   getDependentSettingsState,
+  getLettersAccentButtonState,
   getLettersSolverInvitation,
   getLiveDraftActiveSlot,
   getLiveDraftFilledCount,
@@ -47,6 +48,7 @@ import {
   removeStepWithCascade,
   resolveEffectiveRoundRules,
   returnLetterSlotToRack,
+  shouldBlockConsonantDuringAccentSelect,
   shouldClearLettersDraftAfterAsyncSubmit,
   shouldGlobalPauseResumeKey,
   toggleLiveSlotEdit,
@@ -344,6 +346,7 @@ const dom = {
   wordFeedback: document.getElementById('word-feedback'),
   letterTiles: document.getElementById('letter-tiles'),
   btnLetterAccent: document.getElementById('btn-letter-accent'),
+  lettersAccentGlyph: document.getElementById('letters-accent-glyph'),
   btnLetterBackspace: document.getElementById('btn-letter-backspace'),
   btnLetterClear: document.getElementById('btn-letter-clear'),
   btnLetterSubmit: document.getElementById('btn-letter-submit'),
@@ -2161,6 +2164,11 @@ function startLetterPointerGesture(e, { origin, tileId, slotIndex = -1, char, so
     return;
   }
 
+  // En selección de vocal, proteger consonantes contra arrastre o borrado accidental
+  if (shouldBlockConsonantDuringAccentSelect({ accentArmed: state.accentArmed, char })) {
+    return;
+  }
+
   if (origin === 'rack') {
     const tile = state.letterTiles.find((t) => t.id === tileId);
     if (!tile || tile.used || state.wordSlots.length >= 10) return;
@@ -2389,7 +2397,7 @@ function renderLetterTiles() {
   for (const tile of state.letterTiles) {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'tile-btn letter-tile';
+    btn.className = `tile-btn letter-tile ${isAccentableVowel(tile.char) ? 'is-vowel' : 'is-consonant'}`;
     btn.dataset.letterId = String(tile.id);
     btn.textContent = tile.char;
     btn.setAttribute('aria-label', `Letra ${tile.char}`);
@@ -2417,6 +2425,11 @@ function handleLetterTileClick(tileId, forcedChar = null) {
   const tile = state.letterTiles.find((t) => t.id === tileId);
   if (!tile || tile.used) return;
 
+  // En selección de vocal, tocar una consonante del atril no la añade ni cancela la selección
+  if (!forcedChar && shouldBlockConsonantDuringAccentSelect({ accentArmed: state.accentArmed, char: tile.char })) {
+    return;
+  }
+
   tile.used = true;
   state.letterUndoDraft = null;
   let charToAdd = forcedChar ? forcedChar.toUpperCase() : tile.char;
@@ -2442,14 +2455,16 @@ function handleWordSlotClick(slotIndex) {
   if (!slot) return;
   clearWordFeedback();
 
-  // If ´ Tilde is armed and the tapped slot is a vowel, toggle its accent
-  if (state.accentArmed && isAccentableVowel(slot.char)) {
-    slot.char = toggleVowelAccent(slot.char);
-    state.accentArmed = false;
-    state.lettersDraftRev++;
-    playUiTap('op');
-    renderWordSlots();
-    syncLettersUI();
+  // Durante la selección de vocal: acentuar si es vocal, ignorar si es consonante (sin borrar)
+  if (state.accentArmed) {
+    if (isAccentableVowel(slot.char)) {
+      slot.char = toggleVowelAccent(slot.char);
+      state.accentArmed = false;
+      state.lettersDraftRev++;
+      playUiTap('op');
+      renderWordSlots();
+      syncLettersUI();
+    }
     return;
   }
 
@@ -2630,7 +2645,7 @@ function renderWordSlots() {
     btn.type = 'button';
     btn.className = 'word-char-btn';
     const vowel = isAccentableVowel(slot.char);
-    if (vowel) btn.classList.add('is-vowel');
+    btn.classList.add(vowel ? 'is-vowel' : 'is-consonant');
     if (/[ÁÉÍÓÚÜ]/.test(slot.char)) btn.classList.add('has-accent');
     btn.textContent = slot.char;
     btn.setAttribute('aria-label', `Quitar ${slot.char}`);
@@ -3323,11 +3338,26 @@ function syncLettersUI() {
   );
   dom.btnLetterClear.title = canUndo ? 'Deshacer borrado del borrador' : 'Borrar todo el borrador (Esc)';
 
+  const lastChar = draftLen > 0 ? state.wordSlots[draftLen - 1].char : '';
+  const accentState = getLettersAccentButtonState({
+    lastChar,
+    accentArmed: state.accentArmed,
+  });
+  dom.lettersBoard.classList.toggle('is-accent-selecting', state.accentArmed);
   dom.btnLetterAccent.classList.toggle('is-armed', state.accentArmed);
-  dom.btnLetterAccent.setAttribute('aria-pressed', String(state.accentArmed));
   dom.btnLetterAccent.disabled = roundEnded || state.phase === 'dealing';
+  dom.btnLetterAccent.setAttribute('aria-label', accentState.ariaLabel);
+  dom.btnLetterAccent.title = accentState.title;
   if (dom.lettersAccentLabel) {
-    dom.lettersAccentLabel.textContent = state.accentArmed ? 'Elige vocal' : 'Tilde';
+    dom.lettersAccentLabel.textContent = accentState.label;
+  }
+  if (dom.lettersAccentGlyph) {
+    const hasGlyph = accentState.glyphType !== 'none';
+    dom.lettersAccentGlyph.hidden = !hasGlyph;
+    dom.lettersAccentGlyph.className = `accent-glyph${hasGlyph ? ` is-${accentState.glyphType}` : ''}`;
+    dom.lettersAccentGlyph.querySelectorAll('.accent-glyph-svg').forEach((svg) => {
+      svg.toggleAttribute('hidden', svg.dataset.glyph !== accentState.glyphType);
+    });
   }
   if (draftLen === 0) {
     const ph = dom.wordSlots.querySelector('.word-placeholder');
@@ -5545,6 +5575,9 @@ function handleGlobalKeydown(e) {
       if (!e.repeat) {
         if (letterGesture.active?.mode === 'dragging' || letterGesture.active?.mode === 'lifted') {
           cancelLetterGesture({ suppressClick: true });
+        } else if (state.accentArmed) {
+          state.accentArmed = false;
+          syncLettersUI();
         } else {
           clearCurrentWord({ fromEscape: true });
         }
@@ -5565,6 +5598,9 @@ function handleGlobalKeydown(e) {
       e.preventDefault();
       if (e.repeat) return;
       const base = stripAccents(key).toUpperCase();
+      if (shouldBlockConsonantDuringAccentSelect({ accentArmed: state.accentArmed, char: base })) {
+        return;
+      }
       const match = state.letterTiles.find((t) => !t.used && t.char === base);
       if (match) {
         const hasExplicitAccent = /[áéíóúü]/i.test(key);

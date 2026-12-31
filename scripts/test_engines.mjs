@@ -43,6 +43,7 @@ import {
   formatRoundMenuHeader,
   getBestDerivedNumbersResult,
   getDependentSettingsState,
+  getLettersAccentButtonState,
   getLettersSolverInvitation,
   getLiveDraftFilledCount,
   getLiveDraftRemainingDeck,
@@ -61,6 +62,7 @@ import {
   removeStepWithCascade,
   resolveEffectiveRoundRules,
   returnLetterSlotToRack,
+  shouldBlockConsonantDuringAccentSelect,
   shouldClearLettersDraftAfterAsyncSubmit,
   shouldGlobalPauseResumeKey,
   toggleLiveSlotEdit,
@@ -2429,6 +2431,74 @@ await test('getDependentSettingsState deshabilita vocales si se pregunta y sonid
       uiSoundsDescription: 'Activa el sonido en la barra superior para usar esta opción',
     }
   );
+});
+
+console.log('\n=== 24. Letras: botón contextual de tilde/diéresis (5 estados) y protección de consonantes ===');
+
+await test('getLettersAccentButtonState deriva los cinco estados exactos con prioridad de selección', () => {
+  // 1) Selección activa siempre tiene prioridad sobre la última letra
+  assert.deepEqual(getLettersAccentButtonState({ lastChar: 'U', accentArmed: true }), {
+    mode: 'cancel',
+    glyph: '×',
+    glyphType: 'cancel',
+    label: 'Cancelar',
+    ariaLabel: 'Cancelar selección de vocal',
+    title: 'Cancelar selección de vocal (Esc)',
+  });
+
+  // 2) Termina en A/E/I/O/U -> ´ Tilde
+  for (const v of ['A', 'E', 'I', 'O', 'U']) {
+    const st = getLettersAccentButtonState({ lastChar: v, accentArmed: false });
+    assert.equal(st.glyphType, 'acute');
+    assert.equal(st.label, 'Tilde');
+    assert.equal(st.ariaLabel, `Tilde, acentuar ${v}`);
+  }
+
+  // 3) Termina en Á/É/Í/Ó -> Quitar tilde (sin signo)
+  for (const [acc, plain] of [['Á', 'A'], ['É', 'E'], ['Í', 'I'], ['Ó', 'O']]) {
+    const st = getLettersAccentButtonState({ lastChar: acc, accentArmed: false });
+    assert.equal(st.glyphType, 'none');
+    assert.equal(st.glyph, '');
+    assert.equal(st.label, 'Quitar tilde');
+    assert.equal(st.ariaLabel, `Quitar tilde, dejar ${plain}`);
+  }
+
+  // 4) Termina en Ú -> ¨ Diéresis
+  assert.deepEqual(getLettersAccentButtonState({ lastChar: 'Ú', accentArmed: false }), {
+    mode: 'diaeresis',
+    glyph: '¨',
+    glyphType: 'diaeresis',
+    label: 'Diéresis',
+    ariaLabel: 'Diéresis, cambiar Ú por Ü',
+    title: 'Diéresis, cambiar Ú por Ü (´)',
+  });
+
+  // 5) Termina en Ü -> Quitar diéresis (sin signo)
+  assert.deepEqual(getLettersAccentButtonState({ lastChar: 'Ü', accentArmed: false }), {
+    mode: 'remove-diaeresis',
+    glyph: '',
+    glyphType: 'none',
+    label: 'Quitar diéresis',
+    ariaLabel: 'Quitar diéresis, dejar U',
+    title: 'Quitar diéresis, dejar U (´)',
+  });
+
+  // 6) Borrador vacío o consonante -> ´ Tilde (elegir vocal)
+  for (const ch of ['', 'N', 'M', 'Ñ']) {
+    const st = getLettersAccentButtonState({ lastChar: ch, accentArmed: false });
+    assert.equal(st.mode, 'select');
+    assert.equal(st.glyphType, 'acute');
+    assert.equal(st.label, 'Tilde');
+    assert.equal(st.ariaLabel, 'Tilde, elegir una vocal');
+  }
+});
+
+await test('shouldBlockConsonantDuringAccentSelect protege consonantes solo en modo selección', () => {
+  assert.equal(shouldBlockConsonantDuringAccentSelect({ accentArmed: false, char: 'M' }), false);
+  assert.equal(shouldBlockConsonantDuringAccentSelect({ accentArmed: true, char: 'M' }), true);
+  assert.equal(shouldBlockConsonantDuringAccentSelect({ accentArmed: true, char: 'Ñ' }), true);
+  assert.equal(shouldBlockConsonantDuringAccentSelect({ accentArmed: true, char: 'O' }), false);
+  assert.equal(shouldBlockConsonantDuringAccentSelect({ accentArmed: true, char: 'Ü' }), false);
 });
 
 console.log(`\n=== Resumen motores JS ===`);
