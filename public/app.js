@@ -4734,6 +4734,7 @@ function setDiscipline(discipline) {
 }
 
 function resetLettersLiveForm() {
+  lettersLiveComposing = false;
   dom.lettersLiveInput.value = '';
   dom.lettersLiveInput.classList.remove('is-invalid');
   dom.lettersLiveError.textContent = '';
@@ -4834,7 +4835,14 @@ function renderLettersLivePreview() {
   }
 }
 
+let lettersLiveComposing = false;
+
+function isLiveLettersSetupActive() {
+  return state.discipline === 'letters' && state.mode === 'live' && state.phase === 'live-setup';
+}
+
 function launchLiveLettersFromClean(clean) {
+  if (!isLiveLettersSetupActive()) return;
   dom.lettersLiveInput.classList.remove('is-invalid');
   dom.lettersLiveError.textContent = '';
   applyPrefsToNewRound({ mode: 'live' });
@@ -4849,6 +4857,7 @@ function launchLiveLettersFromClean(clean) {
 
 function handleLettersLiveSubmit(e) {
   e.preventDefault();
+  if (!isLiveLettersSetupActive() || lettersLiveComposing) return;
   dom.lettersLiveError.textContent = '';
   const clean = sanitizeLiveLetters(dom.lettersLiveInput.value).slice(0, 10);
   if (clean.length !== 10) {
@@ -6101,8 +6110,8 @@ function bindEvents() {
       e.preventDefault();
     }
   });
-  let lettersLiveComposing = false;
   const syncLettersLiveInputValue = () => {
+    if (!isLiveLettersSetupActive()) return;
     const clean = sanitizeLiveLetters(dom.lettersLiveInput.value).slice(0, 10);
     if (dom.lettersLiveInput.value !== clean) {
       dom.lettersLiveInput.value = clean;

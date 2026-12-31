@@ -573,11 +573,11 @@ select:focus-visible {
   color: var(--accent);
 }
 
-[data-theme="dark"] .btn-outline-accent.is-primary-outline {
+[data-theme="dark"] .btn-outline-accent.is-primary-outline:not(.is-round-cta) {
   color: var(--floral);
 }
 
-.btn-outline-accent.is-primary-outline:hover:not(:disabled) {
+.btn-outline-accent.is-primary-outline:not(.is-round-cta):hover:not(:disabled) {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 22%, var(--surface-solid));
 }
@@ -3729,8 +3729,8 @@ select:focus-visible {
 .capicua-badge {
   padding: 5px 12px;
   border-radius: var(--radius-pill);
-  background: #4a90d9;
-  color: var(--floral);
+  background: var(--cta-bg);
+  color: var(--cta-ink);
   font-size: 0.8rem;
   font-weight: 700;
   letter-spacing: -0.01em;
@@ -5841,4 +5841,16 @@ kbd {
   .live-phone-numpad .numpad-key-back {
     height: 52px;
   }
+}
+
+/* Textos informativos sobre superficies de juego y diálogos. */
+.modal-surface .section-eyebrow, .modal-surface .setting-desc,
+.modal-surface .solver-meta, .modal-surface .solver-group-heading, .history-index, .word-placeholder,
+.op-active-slots .expr-slot.is-hint, #numbers-pause-title, #live-tiles-count,
+#letters-live-count, #btn-letters-live-clear {
+  color: var(--text-secondary);
+}
+
+:root:not([data-theme="dark"]) .quick-chip.is-large {
+  color: var(--accent-deep);
 }

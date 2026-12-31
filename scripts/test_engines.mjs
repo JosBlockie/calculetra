@@ -2363,6 +2363,50 @@ await test('createNumbersSolutionCache reutiliza el cálculo de Cifras entre cie
   assert.equal(other.bestValue, 81);
 });
 
+console.log('\n=== 22. Cierre Entrega 3: CÁMIÓN, pistas sin toque corto y atril CIGÜEÑAAEO en NFC/NFD ===');
+
+await test('diagnoseDiacriticMismatch maneja CÁMIÓN sin decir "sin tilde" y las pistas no sugieren toque corto', () => {
+  const doubleAcute = diagnoseDiacriticMismatch('CÁMIÓN', 'camión');
+  assert.equal(doubleAcute.headline, '¡Ay, sobraba la tilde!');
+  assert.equal(doubleAcute.correction, 'Se escribe «CAMIÓN».');
+  assert.ok(!doubleAcute.liveHint.toLowerCase().includes('toca'));
+
+  // Verificar que ninguna pista inmediata aconseja tocar la vocal/U
+  for (const [raw, sug] of [
+    ['MÚTUAS', 'mutuas'],
+    ['CAMION', 'camión'],
+    ['CÁMION', 'camión'],
+    ['PINGUINO', 'pingüino'],
+    ['CÜENTO', 'cuento'],
+    ['PINGÚINO', 'pingüino'],
+    ['ARGÜIA', 'argüía'],
+    ['ARGUIA', 'argüía'],
+  ]) {
+    const res = diagnoseDiacriticMismatch(raw, sug);
+    assert.ok(!res.liveHint.toLowerCase().includes('toca'), `liveHint no debe decir "toca" para ${raw}`);
+  }
+});
+
+await test('solveLetters con CIGÜEÑAAEO en NFC y NFD devuelve las mismas listas con cigüeña, reutiliza caché y distingue N de Ñ', () => {
+  resetDictionaryForTesting();
+  loadDictionaryFromText(fs.readFileSync(WORDS_PATH, 'utf8'));
+
+  const nfcRack = [...'CIGÜEÑAAEO'];
+  const nfdRack = [...'CIGÜEÑAAEO'.normalize('NFD')];
+  assert.ok(nfdRack.length > nfcRack.length, 'NFD debe tener más elementos al separar code points');
+
+  const nfcRes = solveLetters(nfcRack, 50, 5);
+  const nfdRes = solveLetters(nfdRack, 50, 5);
+  assert.deepEqual(nfdRes.words, nfcRes.words);
+  assert.equal(nfdRes.bestLength, nfcRes.bestLength);
+  assert.equal(nfdRes.cached, true);
+  assert.ok(nfcRes.words.includes('cigüeña'), 'Debe incluir cigüeña al pedir suficientes resultados');
+
+  // N y Ñ siguen siendo distintas: con N en lugar de Ñ no puede formar cigüeña
+  const withoutEnye = solveLetters([...'CIGÜENAAEO'], 50, 5);
+  assert.ok(!withoutEnye.words.includes('cigüeña'), 'N no debe sustituir a Ñ');
+});
+
 console.log(`\n=== Resumen motores JS ===`);
 console.log(`  Pasadas: ${passed} | Fallidas: ${failed}`);
 if (failed > 0) process.exit(1);

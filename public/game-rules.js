@@ -258,7 +258,7 @@ export function diagnoseDiacriticMismatch(rawWord, suggestion) {
       kind: 'both',
       headline: '¡Ay, faltaban la diéresis y la tilde!',
       correction: `Se escribe «${sugUp}».`,
-      liveHint: '⚠ Revisa la diéresis y la tilde (toca la vocal o ´)',
+      liveHint: '⚠ Revisa la diéresis y la tilde.',
       srPrefix: 'Error de diéresis y acentuación: ',
     };
   }
@@ -269,7 +269,7 @@ export function diagnoseDiacriticMismatch(rawWord, suggestion) {
       kind: 'diaeresis',
       headline: '¡Ay, ahí iba una diéresis!',
       correction: `Se escribe «${sugUp}».`,
-      liveHint: '⚠ Revisa la diéresis (toca la U o ´)',
+      liveHint: '⚠ Revisa la diéresis.',
       srPrefix: 'Error de diéresis: ',
     };
   }
@@ -281,7 +281,7 @@ export function diagnoseDiacriticMismatch(rawWord, suggestion) {
         kind: 'diaeresis',
         headline: '¡Ay, faltaba la diéresis!',
         correction: `Se escribe «${sugUp}».`,
-        liveHint: '⚠ Revisa la diéresis (toca la U o ´)',
+        liveHint: '⚠ Revisa la diéresis.',
         srPrefix: 'Error de diéresis: ',
       };
     }
@@ -290,7 +290,7 @@ export function diagnoseDiacriticMismatch(rawWord, suggestion) {
         kind: 'diaeresis',
         headline: '¡Ay, sobraba la diéresis!',
         correction: `«${sugUp}» se escribe sin diéresis.`,
-        liveHint: '⚠ Revisa la diéresis (toca la U o ´)',
+        liveHint: '⚠ Revisa la diéresis.',
         srPrefix: 'Error de diéresis: ',
       };
     }
@@ -298,7 +298,7 @@ export function diagnoseDiacriticMismatch(rawWord, suggestion) {
       kind: 'diaeresis',
       headline: '¡Ay, la diéresis iba en otra letra!',
       correction: `Se escribe «${sugUp}».`,
-      liveHint: '⚠ Revisa la diéresis (toca la U o ´)',
+      liveHint: '⚠ Revisa la diéresis.',
       srPrefix: 'Error de diéresis: ',
     };
   }
@@ -309,8 +309,8 @@ export function diagnoseDiacriticMismatch(rawWord, suggestion) {
       return {
         kind: 'accent',
         headline: '¡Ay, sobraba la tilde!',
-        correction: `«${sugUp}» se escribe sin tilde.`,
-        liveHint: '⚠ Revisa la tilde (toca la vocal o ´)',
+        correction: /[ÁÉÍÓÚ]/.test(sugUp) ? `Se escribe «${sugUp}».` : `«${sugUp}» se escribe sin tilde.`,
+        liveHint: '⚠ Revisa la tilde.',
         srPrefix: 'Error de acentuación: ',
       };
     }
@@ -319,7 +319,7 @@ export function diagnoseDiacriticMismatch(rawWord, suggestion) {
         kind: 'accent',
         headline: '¡Ay, faltaba la tilde!',
         correction: `Se escribe «${sugUp}».`,
-        liveHint: '⚠ Revisa la tilde (toca la vocal o ´)',
+        liveHint: '⚠ Revisa la tilde.',
         srPrefix: 'Error de acentuación: ',
       };
     }
@@ -327,7 +327,7 @@ export function diagnoseDiacriticMismatch(rawWord, suggestion) {
       kind: 'accent',
       headline: '¡Ay, la tilde iba en otra letra!',
       correction: `Se escribe «${sugUp}».`,
-      liveHint: '⚠ Revisa la tilde (toca la vocal o ´)',
+      liveHint: '⚠ Revisa la tilde.',
       srPrefix: 'Error de acentuación: ',
     };
   }
@@ -337,7 +337,7 @@ export function diagnoseDiacriticMismatch(rawWord, suggestion) {
     kind: 'diacritic',
     headline: '¡Ay, revisa las tildes o la diéresis!',
     correction: `Se escribe «${sugUp}».`,
-    liveHint: '⚠ Revisa las tildes o la diéresis (toca la vocal o ´)',
+    liveHint: '⚠ Revisa las tildes o la diéresis.',
     srPrefix: 'Error ortográfico: ',
   };
 }

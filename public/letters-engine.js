@@ -254,24 +254,12 @@ export function validateWord(rawWord, { requireAccents = true, minLength = MIN_L
 }
 
 function charToIdx(ch) {
-  const norm = String(ch ?? '').normalize('NFC').toLowerCase();
-  if (!norm) return -1;
-  const code = norm.charCodeAt(0);
+  const code = ch.charCodeAt(0);
   if (code >= 97 && code <= 122) return code - 97; // a..z -> 0..25
-  if (norm === 'ñ') return 26;
-  const base = ACCENT_TO_BASE[norm];
+  if (ch === 'ñ') return 26;
+  const base = ACCENT_TO_BASE[ch];
   if (base) return base.charCodeAt(0) - 97;
   return -1;
-}
-
-function buildSolveCacheKey(rackLetters, minLength) {
-  const normalized = [];
-  for (const raw of rackLetters) {
-    const ch = stripAccents(String(raw)).trim();
-    if (ch) normalized.push(ch[0]);
-  }
-  normalized.sort();
-  return `${dictionaryVersion}|${minLength}|${normalized.join('')}`;
 }
 
 /**
@@ -285,7 +273,9 @@ export function solveLetters(rackLetters, maxResults = 30, minLength = 5) {
   }
 
   const t0 = performance.now();
-  const cacheKey = buildSolveCacheKey(rackLetters, minLength);
+  // Normaliza el atril una vez. El diccionario ya está en NFC y minúsculas.
+  const rack = [...stripAccents(Array.isArray(rackLetters) ? rackLetters.join('') : rackLetters)];
+  const cacheKey = `${dictionaryVersion}|${minLength}|${[...rack].sort().join('')}`;
   const cachedEntry = solveCache.get(cacheKey);
   if (cachedEntry && cachedEntry.computedLimit >= maxResults) {
     // Refrescar orden LRU
@@ -301,10 +291,10 @@ export function solveLetters(rackLetters, maxResults = 30, minLength = 5) {
 
   // Calcular al menos 30 resultados para que una consulta de 1 palabra nunca trunque una posterior de 30
   const computeLimit = Math.max(maxResults, 30);
-  const rackLen = rackLetters.length;
+  const rackLen = rack.length;
   const rackCounts = new Uint8Array(27);
-  for (const raw of rackLetters) {
-    const idx = charToIdx(raw.toLowerCase());
+  for (const raw of rack) {
+    const idx = charToIdx(raw);
     if (idx >= 0) rackCounts[idx]++;
   }
 
