@@ -482,6 +482,28 @@ export function resolveEffectiveRoundRules(prefs = {}, mode = 'solo') {
 }
 
 /**
+ * Calcula el estado habilitado y los textos descriptivos de los ajustes que
+ * dependen de otras opciones (vocales por defecto y sonido al tocar fichas).
+ */
+export function getDependentSettingsState({
+  askVowelsEachRound = true,
+  soundEnabled = true,
+} = {}) {
+  const vowelsDisabled = Boolean(askVowelsEachRound);
+  const uiSoundsDisabled = !soundEnabled;
+  return {
+    vowelsDisabled,
+    vowelsDescription: vowelsDisabled
+      ? 'Para cambiar este valor, desactiva “Ofrecer número de vocales”'
+      : 'Se usará en las nuevas rondas de Letras en Práctica',
+    uiSoundsDisabled,
+    uiSoundsDescription: uiSoundsDisabled
+      ? 'Activa el sonido en la barra superior para usar esta opción'
+      : 'Toque sutil al pulsar cifras, letras y operadores',
+  };
+}
+
+/**
  * Caché por tirada para el solucionador de Cifras (Bloque 3):
  * reutiliza el resultado exacto/aproximado entre el cierre de ronda y la apertura
  * del modal de solución mientras coincidan fichas originales, objetivo y opciones.

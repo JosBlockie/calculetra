@@ -5854,3 +5854,56 @@ kbd {
 :root:not([data-theme="dark"]) .quick-chip.is-large {
   color: var(--accent-deep);
 }
+
+/* Ajustes dependientes: desactivación acotada, altura estable y aviso visible en diálogo */
+.setting-desc-stable {
+  min-height: 2.7em;
+}
+
+#setting-vowel-pills .large-pill:disabled {
+  opacity: 0.56;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
+}
+
+#setting-vowel-pills .large-pill:disabled:hover {
+  color: var(--text-secondary);
+  border-color: var(--border);
+}
+
+#setting-vowel-pills .large-pill.is-active:disabled,
+#setting-vowel-pills .large-pill.is-active:disabled:hover {
+  background: color-mix(in srgb, var(--accent) 45%, var(--surface-subtle));
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong));
+  color: var(--text-primary);
+  opacity: 0.78;
+}
+
+.toggle-chip:has(input:disabled) {
+  cursor: not-allowed;
+}
+
+.toggle-chip input:disabled + .toggle-track {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.settings-modal-footer {
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.settings-notice {
+  font-size: 0.76rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-secondary);
+  text-align: left;
+  flex: 1;
+}
+
+.settings-notice[hidden] {
+  display: none;
+}

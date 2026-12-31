@@ -27,6 +27,7 @@ import {
   formatLetterCountLabel,
   formatRoundMenuHeader,
   getBestDerivedNumbersResult,
+  getDependentSettingsState,
   getLettersSolverInvitation,
   getLiveDraftActiveSlot,
   getLiveDraftFilledCount,
@@ -407,9 +408,12 @@ const dom = {
   themeBtns: Array.from(document.querySelectorAll('[data-theme-choice]')),
   settingInfiniteTime: document.getElementById('setting-infinite-time'),
   settingUiSounds: document.getElementById('setting-ui-sounds'),
+  settingUiSoundsDesc: document.getElementById('desc-setting-ui-sounds'),
   settingAskVowels: document.getElementById('setting-ask-vowels'),
+  settingVowelsDesc: document.getElementById('desc-setting-vowels'),
   settingLiveValidate: document.getElementById('setting-live-validate'),
   settingAccents: document.getElementById('setting-accents'),
+  settingsNotice: document.getElementById('settings-notice'),
   largePills: Array.from(document.querySelectorAll('#setting-large-pills .large-pill')),
   vowelPills: Array.from(document.querySelectorAll('#setting-vowel-pills .large-pill')),
 
@@ -773,6 +777,7 @@ function toggleSound() {
   state.soundEnabled = !state.soundEnabled;
   safeStorage.setItem('calc-cifras-sound', String(state.soundEnabled));
   syncSoundUI();
+  syncSettingsUI();
   if (!state.soundEnabled) {
     clearSubTickTimeouts();
     gameAudio.stopAllAndSuspend();
@@ -865,12 +870,46 @@ function applyTheme(theme, persist = true) {
   }
 }
 
+let settingsNoticeTimeout = null;
+
+function clearSettingsNotice() {
+  clearTimeout(settingsNoticeTimeout);
+  settingsNoticeTimeout = null;
+  if (dom.settingsNotice) {
+    dom.settingsNotice.textContent = '';
+    dom.settingsNotice.hidden = true;
+  }
+}
+
+function showSettingsNotice(msg) {
+  if (dom.settingsDialog?.open && dom.settingsNotice) {
+    clearTimeout(settingsNoticeTimeout);
+    dom.settingsNotice.textContent = msg;
+    dom.settingsNotice.hidden = false;
+    settingsNoticeTimeout = setTimeout(clearSettingsNotice, 3400);
+    return;
+  }
+  showToast(msg);
+}
+
 function syncSettingsUI() {
+  const dep = getDependentSettingsState({
+    askVowelsEachRound: state.prefs.askVowelsEachRound,
+    soundEnabled: state.soundEnabled,
+  });
+
   dom.settingInfiniteTime.checked = state.prefs.infiniteTime;
   if (dom.settingUiSounds) {
     dom.settingUiSounds.checked = state.uiSoundsEnabled;
+    dom.settingUiSounds.disabled = dep.uiSoundsDisabled;
+  }
+  if (dom.settingUiSoundsDesc) {
+    dom.settingUiSoundsDesc.textContent = dep.uiSoundsDescription;
   }
   dom.settingAskVowels.checked = state.prefs.askVowelsEachRound;
+  if (dom.settingVowelsDesc) {
+    dom.settingVowelsDesc.textContent = dep.vowelsDescription;
+  }
   dom.settingLiveValidate.checked = state.prefs.liveValidateWords;
   dom.settingAccents.checked = state.prefs.requireAccents;
   for (const pill of dom.largePills) {
@@ -880,6 +919,7 @@ function syncSettingsUI() {
   }
   for (const pill of dom.vowelPills) {
     const active = pill.dataset.vowels === state.prefs.vowelCount;
+    pill.disabled = dep.vowelsDisabled;
     pill.classList.toggle('is-active', active);
     pill.setAttribute('aria-pressed', String(active));
   }
@@ -5678,7 +5718,10 @@ function setupDialogs() {
     });
   }
 
-  dom.settingsDialog.addEventListener('close', stopSoundPreview);
+  dom.settingsDialog.addEventListener('close', () => {
+    stopSoundPreview();
+    clearSettingsNotice();
+  });
   dom.helpDialog.addEventListener('close', hideContactBox);
 
   if (!('closedBy' in HTMLDialogElement.prototype)) {
@@ -5921,6 +5964,8 @@ function bindEvents() {
   dom.btnSound.addEventListener('click', toggleSound);
   dom.btnSettings.addEventListener('click', () => {
     checkForUpdates();
+    syncSettingsUI();
+    clearSettingsNotice();
     openModalDialog(dom.settingsDialog, dom.btnSettings);
   });
   dom.btnHelp.addEventListener('click', () => openModalDialog(dom.helpDialog, dom.btnHelp));
@@ -6002,6 +6047,10 @@ function bindEvents() {
 
   if (dom.settingUiSounds) {
     dom.settingUiSounds.addEventListener('change', () => {
+      if (!state.soundEnabled || dom.settingUiSounds.disabled) {
+        syncSettingsUI();
+        return;
+      }
       state.uiSoundsEnabled = dom.settingUiSounds.checked;
       safeStorage.setItem('calc-cifras-ui-sounds', String(state.uiSoundsEnabled));
       if (state.uiSoundsEnabled && state.soundEnabled) {
@@ -6015,9 +6064,9 @@ function bindEvents() {
     safeStorage.setItem('calc-cifras-infinite-time', String(state.prefs.infiniteTime));
     syncSettingsUI();
     if (state.mode === 'live') {
-      showToast('Se aplicará en la próxima ronda de práctica');
+      showSettingsNotice('Se aplicará en la próxima ronda de práctica');
     } else if (isRoundInFlight() || state.phase === 'vowel-pick') {
-      showToast('Se aplicará en la próxima ronda');
+      showSettingsNotice('Se aplicará en la próxima ronda');
     }
   });
 
@@ -6026,7 +6075,7 @@ function bindEvents() {
     safeStorage.setItem('calc-cifras-ask-vowels', String(state.prefs.askVowelsEachRound));
     syncSettingsUI();
     if (state.discipline === 'letters' && (isRoundInFlight() || state.phase === 'vowel-pick')) {
-      showToast(
+      showSettingsNotice(
         state.mode === 'live'
           ? 'Se aplicará en la próxima ronda de práctica'
           : 'Se aplicará en la próxima ronda'
@@ -6040,7 +6089,7 @@ function bindEvents() {
       safeStorage.setItem('calc-cifras-large', state.prefs.largeCount);
       syncSettingsUI();
       if (isRoundInFlight()) {
-        showToast(
+        showSettingsNotice(
           state.mode === 'live' || state.discipline !== 'numbers'
             ? 'Se aplicará en la próxima ronda de práctica'
             : 'Se aplicará en la próxima ronda'
@@ -6051,11 +6100,12 @@ function bindEvents() {
 
   for (const pill of dom.vowelPills) {
     pill.addEventListener('click', () => {
+      if (state.prefs.askVowelsEachRound || pill.disabled) return;
       state.prefs.vowelCount = pill.dataset.vowels;
       safeStorage.setItem('calc-cifras-vowels', state.prefs.vowelCount);
       syncSettingsUI();
       if (isRoundInFlight() || state.phase === 'vowel-pick') {
-        showToast(
+        showSettingsNotice(
           state.mode === 'live' || state.discipline !== 'letters'
             ? 'Se aplicará en la próxima ronda de práctica'
             : 'Se aplicará en la próxima ronda'
@@ -6068,8 +6118,8 @@ function bindEvents() {
     state.prefs.liveValidateWords = dom.settingLiveValidate.checked;
     safeStorage.setItem('calc-cifras-live-validate', String(state.prefs.liveValidateWords));
     syncSettingsUI();
-    if (state.discipline === 'letters' && isRoundInFlight()) {
-      showToast('Se aplicará en la próxima ronda');
+    if (state.discipline === 'letters' && (isRoundInFlight() || state.phase === 'vowel-pick')) {
+      showSettingsNotice('Se aplicará en la próxima ronda');
     }
   });
 
@@ -6077,8 +6127,8 @@ function bindEvents() {
     state.prefs.requireAccents = dom.settingAccents.checked;
     safeStorage.setItem('calc-cifras-accents', String(state.prefs.requireAccents));
     syncSettingsUI();
-    if (state.discipline === 'letters' && isRoundInFlight()) {
-      showToast('Se aplicará en la próxima ronda');
+    if (state.discipline === 'letters' && (isRoundInFlight() || state.phase === 'vowel-pick')) {
+      showSettingsNotice('Se aplicará en la próxima ronda');
     }
   });
 

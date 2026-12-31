@@ -734,7 +734,7 @@
         <div class="setting-row setting-row-col">
           <div class="setting-info">
             <span class="setting-label">Fichas grandes (25, 50, 75, 100)</span>
-            <span class="setting-desc">Auto realiza el sorteo real de 6 fichas sobre las 24 del programa</span>
+            <span class="setting-desc">Auto realiza el sorteo real de 6 fichas en Práctica</span>
           </div>
           <div class="large-pills" id="setting-large-pills" role="group" aria-label="Cantidad de fichas grandes">
             <button type="button" class="large-pill is-active" data-large="auto">Auto</button>
@@ -749,7 +749,7 @@
         <div class="setting-row setting-row-divider">
           <div class="setting-info">
             <span id="label-setting-ask-vowels" class="setting-label">Ofrecer número de vocales</span>
-            <span id="desc-setting-ask-vowels" class="setting-desc">Elige cuántas vocales quieres antes de cada ronda de Letras</span>
+            <span id="desc-setting-ask-vowels" class="setting-desc">Elige cuántas vocales quieres antes de cada ronda de Letras en Práctica</span>
           </div>
           <label class="toggle-chip">
             <input type="checkbox" id="setting-ask-vowels" aria-labelledby="label-setting-ask-vowels" aria-describedby="desc-setting-ask-vowels" checked>
@@ -760,9 +760,9 @@
         <div class="setting-row setting-row-col">
           <div class="setting-info">
             <span class="setting-label">Vocales por defecto (Letras)</span>
-            <span class="setting-desc">Se usa cuando «Ofrecer número de vocales» está desactivado</span>
+            <span id="desc-setting-vowels" class="setting-desc setting-desc-stable">Para cambiar este valor, desactiva “Ofrecer número de vocales”</span>
           </div>
-          <div class="vowel-pills" id="setting-vowel-pills" role="group" aria-label="Cantidad de vocales">
+          <div class="vowel-pills" id="setting-vowel-pills" role="group" aria-label="Cantidad de vocales" aria-describedby="desc-setting-vowels">
             <button type="button" class="large-pill is-active" data-vowels="auto">Auto</button>
             <button type="button" class="large-pill" data-vowels="3">3</button>
             <button type="button" class="large-pill" data-vowels="4">4</button>
@@ -804,7 +804,8 @@
         </div>
       </div>
 
-      <div class="modal-footer">
+      <div class="modal-footer settings-modal-footer">
+        <span id="settings-notice" class="settings-notice" role="status" aria-live="polite" hidden></span>
         <button type="button" class="btn btn-primary" data-close-dialog autofocus>Listo</button>
       </div>
     </div>

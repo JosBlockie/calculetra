@@ -42,6 +42,7 @@ import {
   formatLetterCountLabel,
   formatRoundMenuHeader,
   getBestDerivedNumbersResult,
+  getDependentSettingsState,
   getLettersSolverInvitation,
   getLiveDraftFilledCount,
   getLiveDraftRemainingDeck,
@@ -2405,6 +2406,29 @@ await test('solveLetters con CIGÜEÑAAEO en NFC y NFD devuelve las mismas lista
   // N y Ñ siguen siendo distintas: con N en lugar de Ñ no puede formar cigüeña
   const withoutEnye = solveLetters([...'CIGÜENAAEO'], 50, 5);
   assert.ok(!withoutEnye.words.includes('cigüeña'), 'N no debe sustituir a Ñ');
+});
+
+console.log('\n=== 23. Ajustes dependientes: vocales por defecto y sonido al tocar fichas ===');
+
+await test('getDependentSettingsState deshabilita vocales si se pregunta y sonido táctil si el altavoz está silenciado', () => {
+  assert.deepEqual(
+    getDependentSettingsState({ askVowelsEachRound: true, soundEnabled: true }),
+    {
+      vowelsDisabled: true,
+      vowelsDescription: 'Para cambiar este valor, desactiva “Ofrecer número de vocales”',
+      uiSoundsDisabled: false,
+      uiSoundsDescription: 'Toque sutil al pulsar cifras, letras y operadores',
+    }
+  );
+  assert.deepEqual(
+    getDependentSettingsState({ askVowelsEachRound: false, soundEnabled: false }),
+    {
+      vowelsDisabled: false,
+      vowelsDescription: 'Se usará en las nuevas rondas de Letras en Práctica',
+      uiSoundsDisabled: true,
+      uiSoundsDescription: 'Activa el sonido en la barra superior para usar esta opción',
+    }
+  );
 });
 
 console.log(`\n=== Resumen motores JS ===`);
