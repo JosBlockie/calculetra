@@ -138,7 +138,7 @@ async function closeTopLayer(dialog) {
    Official 24-Tile Deck & State
    ========================================================================== */
 
-const APP_VERSION = '1.5.48';
+const APP_VERSION = '1.5.49';
 // Versión independiente del léxico: actualizar SOLO cuando cambie public/words-es.txt
 // para evitar redescargas innecesarias en cambios puramente de UI o lógica.
 const DICTIONARY_VERSION = '2026-04-rae';
